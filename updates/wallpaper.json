@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "app": "WBS Live Wallpaper",
+  "version": "1.0.0",
+  "date": "2026-12-29",
+  "notes": "Первый релиз: живые видео-обои за иконками рабочего стола, аппаратное декодирование (DXGI device manager), окно и оформление в стиле WBS Kit / WBSGlass, трей, автозапуск, установщик и дельта-обновления. Подробности — в CHANGELOG.md и releases/notes-1.0.0.md.",
+  "patch": null,
+  "setup": {
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v1.0.0/WBS-Live-Wallpaper-Setup-1.0.0-x64.exe",
+    "size": 3746260,
+    "sha256": "5ab0e7cd729a8771d8ca6967e42d156971bf39a9155f40a97d58dba597862ec8"
+  },
+  "portable": {
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v1.0.0/WBS-Live-Wallpaper-1.0.0-x64-portable.zip",
+    "size": 4385415,
+    "sha256": "12d6aa65e3f6fd02e60ab71578f7d69c2d23433688cc86001669c7af90b5d7e6"
+  }
+}

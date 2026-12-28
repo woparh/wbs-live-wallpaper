@@ -1,0 +1,13 @@
+# Сборка Rust
+/target/
+/tmp/
+
+# Артефакты релиза (установщик, portable, патчи) — в GitHub Releases
+/dist/
+/out/
+*.pdb
+
+# Рабочие заметки — только локально, не в публичном репозитории
+/STATUS.md
+/DECISIONS.md
+/docs/superpowers/
