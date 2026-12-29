@@ -1,6 +1,6 @@
 [package]
 name = "wbs-live-wallpaper"
-version = "2.0.1"
+version = "2.0.2"
 edition = "2021"
 description = "WBS Live Wallpaper - живые видео-обои для Windows от WopBlockStudio (WBS)"
 authors = ["WopBlockStudio"]
@@ -20,6 +20,7 @@ windows = { version = "0.101", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_DirectComposition",
   "Win32_Graphics_Direct3D",
   "Win32_Graphics_Direct3D_Fxc",
   "Win32_Graphics_Direct3D11",

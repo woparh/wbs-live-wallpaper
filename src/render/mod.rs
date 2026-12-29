@@ -632,7 +632,7 @@ fn render_thread(shared: &RenderShared, rx: &Receiver<RenderCommand>) -> Result<
     match D3DRenderer::new(host.hwnd, host.width, host.height) {
         Ok(r) => {
             renderer = Some(r);
-            crate::log::info("Direct3D 11 инициализирован");
+            crate::log::info("Direct3D 11 инициализирован (DirectComposition)");
             if let Some(r) = renderer.as_ref() {
                 match GpuContext::new(r.device()) {
                     Ok(g) => {
@@ -860,7 +860,7 @@ fn render_thread(shared: &RenderShared, rx: &Receiver<RenderCommand>) -> Result<
             match D3DRenderer::new(host.hwnd, host.width, host.height) {
                 Ok(r) => {
                     renderer = Some(r);
-                    crate::log::info("Direct3D 11 инициализирован");
+                    crate::log::info("Direct3D 11 инициализирован (DirectComposition)");
                     if let Some(r) = renderer.as_ref() {
                         if let Ok(g) = GpuContext::new(r.device()) {
                             gpu = Some(g);

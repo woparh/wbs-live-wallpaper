@@ -1,24 +1,24 @@
 {
   "schema": 1,
   "app": "WBS Live Wallpaper",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "date": "2026-12-29",
-  "notes": "2.0.1: исправлено отображение обоев на рабочем столе с оболочкой RustyFiles. Оболочка рисует рабочий стол своим прозрачным окном поверх Progman/WorkerW с WS_EX_NOREDIRECTIONBITMAP, поэтому встроенный в WorkerW хост не выводился на экран. Теперь окно-хост остаётся окном верхнего уровня и ставится в Z-порядке сразу под окном рабочего стола оболочки; классический WorkerW (explorer.exe) работает как раньше. Автопауза больше не принимает окно рабочего стола оболочки за полноэкранное приложение, тексты интерфейса про «привязку к WorkerW» заменены на нейтральные. Окно программы при запуске с --minimized не показывается. Обновление с 2.0.0 — дельта-патчем.",
+  "notes": "2.0.2: исправлена застывшая картинка на рабочем столе с оболочкой RustyFiles — живая анимация снова идёт. Окно-хост теперь выводится через DirectComposition (композиционная flip-модель swap chain), поэтому DWM обновляет его под прозрачным слоем иконок оболочки, а не оставляет один застывший кадр. Обновление с 2.0.1 — дельта-патчем.",
   "patch": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.1/WBS-Live-Wallpaper-Update-2.0.1-from-2.0.0.qbsdiff",
-    "size": 104490,
-    "sha256": "5084808be1ea16209d4f21d8529214094cbb275794cb252739fca266d39a0eed",
-    "minFrom": "2.0.0",
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-Update-2.0.2-from-2.0.1.qbsdiff",
+    "size": 122686,
+    "sha256": "b85e2ec90c9bffa2c90f264a41a211b137f8dda8c30f518ccd187cd5036aa133",
+    "minFrom": "2.0.1",
     "format": "qbsdiff"
   },
   "setup": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.1/WBS-Live-Wallpaper-Setup-2.0.1-x64.exe",
-    "size": 1579980,
-    "sha256": "0e034cb4e9fb4f7c410ff4b40f37edc3807f1f0222a0a1d4bdeacf8749d3e688"
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-Setup-2.0.2-x64.exe",
+    "size": 1579531,
+    "sha256": "ed123b943a62d25468c20cea0cfde6713d284b73a37aa94df948cb2125ff2133"
   },
   "portable": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.1/WBS-Live-Wallpaper-2.0.1-x64-portable.zip",
-    "size": 1798347,
-    "sha256": "64eb54c3bd0bdeea1c3c50c74e5231b0c30371e79a860c37b599c16ef6c0ce14"
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-2.0.2-x64-portable.zip",
+    "size": 1799334,
+    "sha256": "d4cba2c2d1d6e9112ac5c325944e57d1c6482aeaa318ffe1c0c104b06ee55ad5"
   }
 }

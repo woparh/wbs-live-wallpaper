@@ -39,30 +39,30 @@ https://raw.githubusercontent.com/woparh/wbs-live-wallpaper/main/updates/wallpap
 {
   "schema": 1,
   "app": "WBS Live Wallpaper",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "date": "2026-12-29",
   "notes": "Короткое описание изменений для пользователя.",
   "patch": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.1/WBS-Live-Wallpaper-Update-2.0.1-from-2.0.0.qbsdiff",
-    "size": 104490,
-    "sha256": "5084808be1ea16209d4f21d8529214094cbb275794cb252739fca266d39a0eed",
-    "minFrom": "2.0.0",
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-Update-2.0.2-from-2.0.1.qbsdiff",
+    "size": 122686,
+    "sha256": "b85e2ec90c9bffa2c90f264a41a211b137f8dda8c30f518ccd187cd5036aa133",
+    "minFrom": "2.0.1",
     "format": "qbsdiff"
   },
   "setup": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.1/WBS-Live-Wallpaper-Setup-2.0.1-x64.exe",
-    "size": 1579980,
-    "sha256": "0e034cb4e9fb4f7c410ff4b40f37edc3807f1f0222a0a1d4bdeacf8749d3e688"
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-Setup-2.0.2-x64.exe",
+    "size": 1579531,
+    "sha256": "ed123b943a62d25468c20cea0cfde6713d284b73a37aa94df948cb2125ff2133"
   },
   "portable": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.1/WBS-Live-Wallpaper-2.0.1-x64-portable.zip",
-    "size": 1798347,
-    "sha256": "64eb54c3bd0bdeea1c3c50c74e5231b0c30371e79a860c37b599c16ef6c0ce14"
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-2.0.2-x64-portable.zip",
+    "size": 1799334,
+    "sha256": "d4cba2c2d1d6e9112ac5c325944e57d1c6482aeaa318ffe1c0c104b06ee55ad5"
   }
 }
 ```
 
-> Это пример структуры с фактическими значениями релиза 2.0.1; актуальные размеры и SHA-256 всегда берите из `updates/wallpaper.json`.
+> Это пример структуры с фактическими значениями релиза 2.0.2; актуальные размеры и SHA-256 всегда берите из `updates/wallpaper.json`.
 
 Поля:
 
@@ -102,7 +102,7 @@ https://raw.githubusercontent.com/woparh/wbs-live-wallpaper/main/updates/wallpap
    target\debug\wbs-patch.exe `
      dist\prev\wbs-live-wallpaper.exe `
      target\release\wbs-live-wallpaper.exe `
-     dist\WBS-Live-Wallpaper-Update-2.0.1-from-2.0.0.qbsdiff
+     dist\WBS-Live-Wallpaper-Update-2.0.2-from-2.0.1.qbsdiff
    ```
    Утилита сама применяет патч к старому exe и сверяет результат с новым
    («восстановленный exe совпал побайтово»). Старый exe (эталон для
@@ -110,7 +110,7 @@ https://raw.githubusercontent.com/woparh/wbs-live-wallpaper/main/updates/wallpap
    он не хранится (артефакт).
 4. Собрать portable zip (`wbs-live-wallpaper.exe` + `LICENSE.txt`), посчитать
    SHA-256 всех файлов (`Get-FileHash -Algorithm SHA256`).
-5. Создать GitHub Release `v2.0.1` (без черновика не публиковать, пока не
+5. Создать GitHub Release `v2.0.2` (без черновика не публиковать, пока не
    готовы все файлы) и загрузить: патч, установщик, portable zip,
    `SHA256SUMS.txt`.
 6. Обновить `updates/wallpaper.json` (версия, дата, notes, url/size/sha256

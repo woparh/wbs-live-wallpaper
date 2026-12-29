@@ -1,5 +1,21 @@
 # Изменения
 
+## 2.0.2 — 2026-12-29
+
+Исправление застывшей анимации на рабочем столе с оболочкой RustyFiles. В 2.0.1 обои были видны под иконками, но на реальном экране показывался один застывший кадр: окно-хост рендерило новые кадры (PrintWindow менялся на 55 % за 1,5 с), а DWM не выводил их, пока хост находился под прозрачным полноэкранным окном иконок `GPUI::Window` с `WS_EX_NOREDIRECTIONBITMAP` (DWM считал окно окклюдированным). Перевод HWND-swap chain на flip-модель (`DXGI_SWAP_EFFECT_FLIP_DISCARD`) этого не исправил.
+
+### Исправление
+- **Застывшая анимация в RustyFiles**: swap chain теперь создаётся композиционным (`IDXGIFactory2::CreateSwapChainForComposition`, `FLIP_DISCARD`, `DXGI_ALPHA_MODE_PREMULTIPLIED`) и выводится в окно-хост через DirectComposition (`DCompositionCreateDevice`, `CreateTargetForHwnd`, `IDCompositionVisual::SetContent`, `SetRoot`, `Commit`). Present идёт прямо в дерево композиции DWM и не отбрасывается окклюзией прозрачного слоя иконок оболочки. Поле `composition` в `D3DRenderer`; после `ResizeBuffers` — `Commit`; после `Present` RenderTargetView пересоздаётся на новый backbuffer (flip-модель).
+- **Устройство D3D11**: `D3D11CreateDeviceAndSwapChain` заменён на `D3D11CreateDevice` + `IDXGIDevice::GetAdapter` → `IDXGIFactory2`; в `Cargo.toml` включена фича `Win32_Graphics_DirectComposition` (модуль уже подключённого `windows 0.101`, без новых зависимостей).
+- **Лог**: `Direct3D 11 инициализирован (DirectComposition)`.
+- Классический `WorkerW` (`explorer.exe`) и плавающий режим 2.0.1 работают через тот же композиционный путь; UI и тексты не менялись.
+
+### Проверки
+- `cargo fmt --check` — чисто; `cargo clippy --offline --all-targets -- -D warnings` — 0 предупреждений; `cargo test --offline` — 61 passed, 0 failed.
+- Диагностика до исправления (установленная 2.0.1, pid 23104): `PrintWindow` хоста за 1,5 с изменился на 17 957/32 400 сэмплов, реальный экран (`CopyFromScreen`) — на 6/20 736; `SetWindowPos(host, HWND_TOPMOST)` → экран изменился на 18 040/20 736 за 0,7 с; `SetWindowPos` хост сразу над `GPUI::Window 0x20190` (не topmost) → 7 307 → 21 803/32 400. Вывод: под окном иконок оболочки DWM не обновляет поверхность окна, над ним — обновляет.
+- Тестовый профиль (debug, 2.0.2): лог `host создан: 1920x1080, WorkerW=None, overlay=Some(HWND(0x20190)), attached=true`, `Direct3D 11 инициализирован (DirectComposition)`, GPU-декодирование; хост под `GPUI::Window 0x20190`. Снимки реального экрана `dc-scr0..4.png` с интервалом 500 мс: экран меняется на 7 315–7 338/32 400 сэмплов (22–23 %); видимые вне окна WBS Launcher области: слева 3 839/7 350, справа 3 837/7 350, верх 1 652/5 440, низ 1 919/3 200 — анимация идёт, иконки поверх обоев на месте.
+- Артефакты 2.0.2: release exe 4 255 232 `/5089a4f187a32cd3f4dc40df2bb7b6cd7859a960bb5f06600c7f76168ebc164f`; setup 1 579 531 `/ed123b943a62d25468c20cea0cfde6713d284b73a37aa94df948cb2125ff2133`; portable 1 799 334 `/d4cba2c2d1d6e9112ac5c325944e57d1c6482aeaa318ffe1c0c104b06ee55ad5`; патч 2.0.1→2.0.2 122 686 `/b85e2ec90c9bffa2c90f264a41a211b137f8dda8c30f518ccd187cd5036aa133` (round-trip «восстановленный exe совпал побайтово»).
+
 ## 2.0.1 — 2026-12-29
 
 Исправление невидимых обоев на рабочем столе с оболочкой RustyFiles (и подобными). Причина: `Progman` оболочки имеет `WS_EX_NOREDIRECTIONBITMAP` — дочерние окна такого окна DWM на экран не выводит, а прозрачный слой с иконками рисуется отдельным окном верхнего уровня поверх. Проверка 2.0.0 ограничивалась дампом backbuffer и `IsWindowVisible`, поэтому не замечала, что на реальном экране обоев нет.

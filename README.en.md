@@ -4,9 +4,9 @@
 
 **Live video and photo wallpapers behind your desktop icons — lightweight, in the WBS style, no Lively.** The wallpaper engine is native Rust (Direct3D 11 + Media Foundation, a wallpaper layer behind desktop icons on classic Windows and the RustyFiles shell); the interface is Tauri 2 + WebView2 built on the real WBS Kit and WBSGlass stylesheets.
 
-A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **2.0.1** · Windows 10/11 x64
+A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **2.0.2** · Windows 10/11 x64
 
-[![Release](https://img.shields.io/badge/release-2.0.1-7c5cff?style=for-the-badge&logo=windows)](https://github.com/woparh/wbs-live-wallpaper/releases/latest)
+[![Release](https://img.shields.io/badge/release-2.0.2-7c5cff?style=for-the-badge&logo=windows)](https://github.com/woparh/wbs-live-wallpaper/releases/latest)
 [![Rust](https://img.shields.io/badge/Rust-Direct3D%2011%20%C2%B7%20Media%20Foundation-22d3ee?style=for-the-badge&logo=rust)](#how-it-works)
 [![License](https://img.shields.io/badge/license-free%20for%20everyone-ffb020?style=for-the-badge)](#license)
 
@@ -96,17 +96,17 @@ A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **2.0.1**
 
 ## Installation
 
-Download `WBS-Live-Wallpaper-Setup-2.0.1-x64.exe` from [Releases](https://github.com/woparh/wbs-live-wallpaper/releases/latest) and run it — neither the installer nor the app needs administrator rights, and there is no UAC prompt.
+Download `WBS-Live-Wallpaper-Setup-2.0.2-x64.exe` from [Releases](https://github.com/woparh/wbs-live-wallpaper/releases/latest) and run it — neither the installer nor the app needs administrator rights, and there is no UAC prompt.
 
 Silent install:
 
 ```powershell
-WBS-Live-Wallpaper-Setup-2.0.1-x64.exe /S
+WBS-Live-Wallpaper-Setup-2.0.2-x64.exe /S
 ```
 
-An installed 2.0.0 updates itself: click “Check for updates” on the About page — the delta patch `WBS-Live-Wallpaper-Update-2.0.1-from-2.0.0.qbsdiff` (~102 KB) is downloaded and applied to the exe. From 1.0.0 the app offers the 2.0.1 installer.
+An installed 2.0.1 updates itself: click “Check for updates” on the About page — the delta patch `WBS-Live-Wallpaper-Update-2.0.2-from-2.0.1.qbsdiff` (~120 KB) is downloaded and applied to the exe. From older versions (1.0.0, 2.0.0) the app offers the 2.0.2 installer.
 
-Portable build: `WBS-Live-Wallpaper-2.0.1-x64-portable.zip` — unzip and run `wbs-live-wallpaper.exe`. Patch updates target the installed copy in `%LOCALAPPDATA%\Programs\WBS Live Wallpaper`; update a portable copy with a new archive.
+Portable build: `WBS-Live-Wallpaper-2.0.2-x64-portable.zip` — unzip and run `wbs-live-wallpaper.exe`. Patch updates target the installed copy in `%LOCALAPPDATA%\Programs\WBS Live Wallpaper`; update a portable copy with a new archive.
 
 ### Requirements
 

@@ -1,7 +1,7 @@
 //! Direct3D 11: swap chain на окно-хост, текстура кадров BGRA, полноэкранный
 //! треугольник с cover/contain-раскладкой.
 
-use windows::core::PCSTR;
+use windows::core::{Interface, PCSTR};
 use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::Direct3D::Fxc::D3DCompile;
 use windows::Win32::Graphics::Direct3D::{
@@ -9,14 +9,17 @@ use windows::Win32::Graphics::Direct3D::{
     D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
 };
 use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::DirectComposition::{
+    DCompositionCreateDevice, IDCompositionDevice, IDCompositionTarget, IDCompositionVisual,
+};
 use windows::Win32::Graphics::Dxgi::Common::{
-    DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8X8_UNORM, DXGI_FORMAT_UNKNOWN,
-    DXGI_MODE_DESC, DXGI_MODE_SCALING_UNSPECIFIED, DXGI_MODE_SCANLINE_ORDER_UNSPECIFIED,
-    DXGI_RATIONAL, DXGI_SAMPLE_DESC,
+    DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM,
+    DXGI_FORMAT_B8G8R8X8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    IDXGISwapChain, DXGI_PRESENT, DXGI_SWAP_CHAIN_DESC, DXGI_SWAP_CHAIN_FLAG,
-    DXGI_SWAP_EFFECT_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT,
+    IDXGIDevice, IDXGIFactory2, IDXGIOutput, IDXGISwapChain, DXGI_PRESENT, DXGI_SCALING_STRETCH,
+    DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_DISCARD,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT,
 };
 
 use super::mf::{Frame, FrameData};
@@ -80,10 +83,23 @@ struct VideoTexture {
     format: DXGI_FORMAT,
 }
 
+/// DirectComposition-дерево окна: swap chain выводится визуалом DWM, а не
+/// BitBlt/redirection-поверхностью окна. Нужно, чтобы обновления кадров
+/// доходили до экрана, когда окно-хост находится под прозрачным слоем
+/// оболочки (RustyFiles/GPUI): обычную поверхность окна под ним DWM
+/// перестаёт перекомпоновывать (окклюзия), и картинка застывает.
+#[allow(dead_code)]
+struct Composition {
+    device: IDCompositionDevice,
+    target: IDCompositionTarget,
+    visual: IDCompositionVisual,
+}
+
 pub struct D3DRenderer {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     swap: IDXGISwapChain,
+    composition: Option<Composition>,
     rtv: Option<ID3D11RenderTargetView>,
     vs: ID3D11VertexShader,
     ps: ID3D11PixelShader,
@@ -133,37 +149,13 @@ impl D3DRenderer {
     pub fn new(hwnd: HWND, width: u32, height: u32) -> Result<Self, String> {
         let width = width.max(1);
         let height = height.max(1);
-        let desc = DXGI_SWAP_CHAIN_DESC {
-            BufferDesc: DXGI_MODE_DESC {
-                Width: width,
-                Height: height,
-                RefreshRate: DXGI_RATIONAL {
-                    Numerator: 0,
-                    Denominator: 0,
-                },
-                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
-                ScanlineOrdering: DXGI_MODE_SCANLINE_ORDER_UNSPECIFIED,
-                Scaling: DXGI_MODE_SCALING_UNSPECIFIED,
-            },
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
-            BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-            BufferCount: 2,
-            OutputWindow: hwnd,
-            Windowed: true.into(),
-            SwapEffect: DXGI_SWAP_EFFECT_DISCARD,
-            Flags: 0,
-        };
         let features = [D3D_FEATURE_LEVEL_11_0];
         let mut device: Option<ID3D11Device> = None;
         let mut context: Option<ID3D11DeviceContext> = None;
-        let mut swap: Option<IDXGISwapChain> = None;
         let mut level = D3D_FEATURE_LEVEL::default();
 
         unsafe {
-            D3D11CreateDeviceAndSwapChain(
+            D3D11CreateDevice(
                 None,
                 D3D_DRIVER_TYPE_HARDWARE,
                 HMODULE::default(),
@@ -172,17 +164,77 @@ impl D3DRenderer {
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
                 Some(&features),
                 D3D11_SDK_VERSION,
-                Some(&desc),
-                Some(&mut swap),
                 Some(&mut device),
                 Some(&mut level),
                 Some(&mut context),
             )
-            .map_err(|e| format!("D3D11CreateDeviceAndSwapChain: {e}"))?;
+            .map_err(|e| format!("D3D11CreateDevice: {e}"))?;
         }
         let device = device.ok_or("D3D11: устройство не создано")?;
         let context = context.ok_or("D3D11: контекст не создан")?;
-        let swap = swap.ok_or("D3D11: swap chain не создан")?;
+
+        // Композиционная flip-модель: swap chain создаётся не для HWND, а для
+        // DirectComposition-визуала окна. Обычная (BitBlt или HWND-flip) swap
+        // chain под прозрачным слоем оболочки (RustyFiles: окно иконок GPUI с
+        // WS_EX_NOREDIRECTIONBITMAP на весь экран) считается DWM окклюдированной:
+        // окно рендерит новые кадры, а на рабочем столе остаётся застывший.
+        // Present в composition swap chain идёт прямо в дерево композиции DWM
+        // и такой окклюзией не отбрасывается.
+        let (swap, composition) = unsafe {
+            let dxgi_device: IDXGIDevice =
+                device.cast().map_err(|e| format!("IDXGIDevice: {e}"))?;
+            let adapter = dxgi_device
+                .GetAdapter()
+                .map_err(|e| format!("IDXGIDevice::GetAdapter: {e}"))?;
+            let factory: IDXGIFactory2 = adapter
+                .GetParent()
+                .map_err(|e| format!("IDXGIAdapter::GetParent: {e}"))?;
+            let desc = DXGI_SWAP_CHAIN_DESC1 {
+                Width: width,
+                Height: height,
+                Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                Stereo: false.into(),
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+                BufferCount: 2,
+                Scaling: DXGI_SCALING_STRETCH,
+                SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+                AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
+                Flags: 0,
+            };
+            let swap: IDXGISwapChain = factory
+                .CreateSwapChainForComposition(&device, &desc, None::<&IDXGIOutput>)
+                .map_err(|e| format!("CreateSwapChainForComposition: {e}"))?
+                .into();
+            let composition_device: IDCompositionDevice = DCompositionCreateDevice(&dxgi_device)
+                .map_err(|e| format!("DCompositionCreateDevice: {e}"))?;
+            let target = composition_device
+                .CreateTargetForHwnd(hwnd, true)
+                .map_err(|e| format!("CreateTargetForHwnd: {e}"))?;
+            let visual = composition_device
+                .CreateVisual()
+                .map_err(|e| format!("CreateVisual: {e}"))?;
+            visual
+                .SetContent(&swap)
+                .map_err(|e| format!("IDCompositionVisual::SetContent: {e}"))?;
+            target
+                .SetRoot(&visual)
+                .map_err(|e| format!("IDCompositionTarget::SetRoot: {e}"))?;
+            composition_device
+                .Commit()
+                .map_err(|e| format!("IDCompositionDevice::Commit: {e}"))?;
+            (
+                swap,
+                Composition {
+                    device: composition_device,
+                    target,
+                    visual,
+                },
+            )
+        };
 
         let vs_code = compile(SHADER_SRC.as_bytes(), b"VSMain\0", b"vs_4_0\0")?;
         let ps_code = compile(SHADER_SRC.as_bytes(), b"PSMain\0", b"ps_4_0\0")?;
@@ -232,6 +284,7 @@ impl D3DRenderer {
                 device: device.clone(),
                 context: context.clone(),
                 swap,
+                composition: Some(composition),
                 rtv: None,
                 vs: vs.ok_or("CreateVertexShader: пустой шейдер")?,
                 ps: ps.ok_or("CreatePixelShader: пустой шейдер")?,
@@ -278,6 +331,13 @@ impl D3DRenderer {
                     DXGI_SWAP_CHAIN_FLAG(0),
                 )
                 .map_err(|e| format!("ResizeBuffers: {e}"))?;
+            if let Some(composition) = &self.composition {
+                // В composition-режиме размеры визуала берутся из нового swap chain.
+                composition
+                    .device
+                    .Commit()
+                    .map_err(|e| format!("IDCompositionDevice::Commit: {e}"))?;
+            }
             self.width = width;
             self.height = height;
             self.create_rtv()?;
@@ -551,6 +611,10 @@ impl D3DRenderer {
                 });
             }
         }
+        // В flip-модели после Present буферы меняются ролями: RenderTargetView
+        // нужно заново привязать к новому backbuffer (буфер 0).
+        self.rtv = None;
+        self.create_rtv()?;
         Ok(())
     }
 

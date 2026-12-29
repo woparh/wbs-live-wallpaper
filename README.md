@@ -4,9 +4,9 @@
 
 **Живые видео- и фото-обои за иконками рабочего стола — лёгкие, в стиле WBS, без Lively.** Движок обоев — нативный Rust (Direct3D 11 + Media Foundation, слой обоев за иконками классического Windows и оболочки RustyFiles), интерфейс — Tauri 2 + WebView2 по настоящим темам WBS Kit и WBSGlass.
 
-Продукт [WopBlockStudio](https://wopblockstudio.ru) (WBS) · версия **2.0.1** · Windows 10/11 x64
+Продукт [WopBlockStudio](https://wopblockstudio.ru) (WBS) · версия **2.0.2** · Windows 10/11 x64
 
-[![Релиз](https://img.shields.io/badge/релиз-2.0.1-7c5cff?style=for-the-badge&logo=windows)](https://github.com/woparh/wbs-live-wallpaper/releases/latest)
+[![Релиз](https://img.shields.io/badge/релиз-2.0.2-7c5cff?style=for-the-badge&logo=windows)](https://github.com/woparh/wbs-live-wallpaper/releases/latest)
 [![Rust](https://img.shields.io/badge/Rust-Direct3D%2011%20%C2%B7%20Media%20Foundation-22d3ee?style=for-the-badge&logo=rust)](#как-это-работает)
 [![Лицензия](https://img.shields.io/badge/лицензия-бесплатно%20для%20всех-ffb020?style=for-the-badge)](#лицензия)
 
@@ -97,17 +97,17 @@
 
 ## Установка
 
-Скачайте `WBS-Live-Wallpaper-Setup-2.0.1-x64.exe` со страницы [Releases](https://github.com/woparh/wbs-live-wallpaper/releases/latest) и запустите — права администратора не нужны ни установщику, ни самой программе, UAC не запрашивается.
+Скачайте `WBS-Live-Wallpaper-Setup-2.0.2-x64.exe` со страницы [Releases](https://github.com/woparh/wbs-live-wallpaper/releases/latest) и запустите — права администратора не нужны ни установщику, ни самой программе, UAC не запрашивается.
 
 Тихая установка из командной строки:
 
 ```powershell
-WBS-Live-Wallpaper-Setup-2.0.1-x64.exe /S
+WBS-Live-Wallpaper-Setup-2.0.2-x64.exe /S
 ```
 
-Установленная 2.0.0 обновляется сама: на странице «О программе» нажмите «Проверить обновления» — скачается дельта-патч `WBS-Live-Wallpaper-Update-2.0.1-from-2.0.0.qbsdiff` (около 102 КБ) и применится к exe. С 1.0.0 приложение предложит установщик 2.0.1.
+Установленная 2.0.1 обновляется сама: на странице «О программе» нажмите «Проверить обновления» — скачается дельта-патч `WBS-Live-Wallpaper-Update-2.0.2-from-2.0.1.qbsdiff` (около 120 КБ) и применится к exe. С более старых версий (1.0.0, 2.0.0) приложение предложит установщик 2.0.2.
 
-Портативная версия — архив `WBS-Live-Wallpaper-2.0.1-x64-portable.zip`: распакуйте и запустите `wbs-live-wallpaper.exe`. Установленный exe привязан к папке `%LOCALAPPDATA%\Programs\WBS Live Wallpaper`, поэтому **обновления по патчам работают у установленной версии**; портативную копию при необходимости можно обновить новым архивом.
+Портативная версия — архив `WBS-Live-Wallpaper-2.0.2-x64-portable.zip`: распакуйте и запустите `wbs-live-wallpaper.exe`. Установленный exe привязан к папке `%LOCALAPPDATA%\Programs\WBS Live Wallpaper`, поэтому **обновления по патчам работают у установленной версии**; портативную копию при необходимости можно обновить новым архивом.
 
 ### Требования
 
