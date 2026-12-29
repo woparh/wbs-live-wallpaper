@@ -1,4 +1,4 @@
-//! Встроенная иконка приложения: HICON для трея из ICO и RGBA для окна egui.
+//! Встроенная иконка приложения: HICON для трея из мультиразмерного ICO.
 
 use windows::Win32::UI::WindowsAndMessaging::{CreateIconFromResourceEx, HICON, LR_DEFAULTCOLOR};
 
@@ -43,31 +43,4 @@ pub fn tray_icon() -> Option<HICON> {
         )
         .ok()
     }
-}
-
-/// PNG → IconData для окна настроек.
-pub fn window_icon() -> Option<egui::IconData> {
-    let bytes = include_bytes!("../assets/icon.png");
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(&bytes[..]));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0u8; reader.output_buffer_size()];
-    let info = reader.next_frame(&mut buf).ok()?;
-    let raw = &buf[..info.buffer_size()];
-    let rgba = match info.color_type {
-        png::ColorType::Rgba => raw.to_vec(),
-        png::ColorType::Rgb => {
-            let mut out = Vec::with_capacity(raw.len() / 3 * 4);
-            for px in raw.as_chunks::<3>().0 {
-                out.extend_from_slice(&[px[0], px[1], px[2], 255]);
-            }
-            out
-        }
-        _ => return None,
-    };
-    Some(egui::IconData {
-        rgba,
-        width: info.width,
-        height: info.height,
-    })
 }

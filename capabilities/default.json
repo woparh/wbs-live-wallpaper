@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Главное окно WBS Live Wallpaper: события и вызовы команд интерфейса.",
+  "platforms": ["windows"],
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

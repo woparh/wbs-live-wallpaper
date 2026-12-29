@@ -23,7 +23,15 @@ use super::mf::{Frame, FrameData};
 use crate::state::PreviewImage;
 
 const SHADER_SRC: &str = r#"
-cbuffer Params : register(b0) { float2 gScale; float2 gPad; };
+// gScale: множители UV (раскладка кадра на экране).
+// gFx:    x — яркость (−1..1), y — контраст (0..2), z — насыщенность (0..2), w — оттенок (радианы).
+// gFx2:   x — резкость (0..1.5), y/z — размер одного текселя кадра по UV, w — резерв.
+cbuffer Params : register(b0) {
+    float2 gScale;
+    float2 gPad;
+    float4 gFx;
+    float4 gFx2;
+};
 struct VSOut { float4 pos : SV_Position; float2 uv : TEXCOORD0; };
 VSOut VSMain(uint id : SV_VertexID) {
     VSOut o;
@@ -34,10 +42,33 @@ VSOut VSMain(uint id : SV_VertexID) {
 }
 Texture2D gTex : register(t0);
 SamplerState gSmp : register(s0);
+float3 Grade(float3 c) {
+    c += gFx.x;
+    c = (c - 0.5) * gFx.y + 0.5;
+    float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+    c = lerp(float3(l, l, l), c, gFx.z);
+    float cs = cos(gFx.w), sn = sin(gFx.w);
+    float3x3 m = float3x3(
+        0.213 + cs * 0.787 - sn * 0.213, 0.715 - cs * 0.715 - sn * 0.715, 0.072 - cs * 0.072 + sn * 0.928,
+        0.213 - cs * 0.213 + sn * 0.143, 0.715 + cs * 0.285 + sn * 0.140, 0.072 - cs * 0.072 - sn * 0.283,
+        0.213 - cs * 0.213 - sn * 0.787, 0.715 - cs * 0.715 + sn * 0.715, 0.072 + cs * 0.928 + sn * 0.072);
+    return mul(m, c);
+}
 float4 PSMain(VSOut i) : SV_Target {
     float2 uv = (i.uv - 0.5) * gScale + 0.5;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return float4(0.0, 0.0, 0.0, 1.0);
-    return float4(gTex.Sample(gSmp, uv).rgb, 1.0);
+    float3 c = gTex.Sample(gSmp, uv).rgb;
+    if (gFx2.x > 0.001) {
+        float2 t = float2(gFx2.y, gFx2.z);
+        float3 l = gTex.Sample(gSmp, uv - float2(t.x, 0.0)).rgb;
+        float3 r = gTex.Sample(gSmp, uv + float2(t.x, 0.0)).rgb;
+        float3 u = gTex.Sample(gSmp, uv - float2(0.0, t.y)).rgb;
+        float3 d = gTex.Sample(gSmp, uv + float2(0.0, t.y)).rgb;
+        float3 blur = (l + r + u + d) * 0.25;
+        c = c + (c - blur) * gFx2.x;
+    }
+    c = saturate(Grade(c));
+    return float4(c, 1.0);
 }
 "#;
 
@@ -184,7 +215,8 @@ impl D3DRenderer {
                 .map_err(|e| format!("CreateSamplerState: {e}"))?;
 
             let cb_desc = D3D11_BUFFER_DESC {
-                ByteWidth: 16,
+                // float2 gScale + float2 gPad + float4 gFx + float4 gFx2 = 48 байт.
+                ByteWidth: 48,
                 Usage: D3D11_USAGE_DEFAULT,
                 BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
                 CPUAccessFlags: 0,
@@ -358,6 +390,18 @@ impl D3DRenderer {
         &self.device
     }
 
+    /// Причина потери устройства Direct3D11 (DEVICE_REMOVED / RESET / HUNG).
+    /// После сна, сброса драйвера или TDR Present возвращает ошибку, и без
+    /// пересоздания рендерера окно обоев навсегда остаётся чёрным.
+    pub fn lost_reason(&self) -> Option<String> {
+        unsafe {
+            self.device
+                .GetDeviceRemovedReason()
+                .err()
+                .map(|e| e.to_string())
+        }
+    }
+
     /// Уменьшенное превью из GPU-текстуры кадра (BGRA → RGBA, шаг 2 для HD).
     pub fn preview_from_texture(
         &self,
@@ -446,10 +490,23 @@ impl D3DRenderer {
         }
     }
 
-    /// Нарисовать текущий кадр с множителями UV и показать на экране.
-    pub fn render(&mut self, uv_scale: (f32, f32)) -> Result<(), String> {
+    /// Нарисовать текущий кадр с множителями UV и фильтрами (`fx`, `fx2` из
+    /// `Effects::shader_params`) и показать на экране. `texel` — размер текстуры кадра.
+    pub fn render(
+        &mut self,
+        uv_scale: (f32, f32),
+        fx: ([f32; 4], [f32; 4]),
+        texel: (f32, f32),
+    ) -> Result<(), String> {
         let rtv = self.rtv.as_ref().ok_or("Render target не создан")?.clone();
-        let params: [f32; 4] = [uv_scale.0, uv_scale.1, 0.0, 0.0];
+        let mut params: [f32; 12] = [0.0; 12];
+        params[0] = uv_scale.0;
+        params[1] = uv_scale.1;
+        params[4..8].copy_from_slice(&fx.0);
+        params[8..12].copy_from_slice(&fx.1);
+        // Размер текселя нужен только для резкости (fx2.y, fx2.z).
+        params[9] = texel.0;
+        params[10] = texel.1;
         let viewport = D3D11_VIEWPORT {
             TopLeftX: 0.0,
             TopLeftY: 0.0,
@@ -486,10 +543,13 @@ impl D3DRenderer {
             self.context
                 .PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
             self.context.Draw(3, 0);
-            self.swap
-                .Present(1, DXGI_PRESENT(0))
-                .ok()
-                .map_err(|e| format!("Present: {e}"))?;
+            let present = self.swap.Present(1, DXGI_PRESENT(0));
+            if present.is_err() {
+                return Err(match self.lost_reason() {
+                    Some(r) => format!("устройство Direct3D потеряно: {r}"),
+                    None => format!("Present: {present:?}"),
+                });
+            }
         }
         Ok(())
     }

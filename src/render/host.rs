@@ -3,6 +3,8 @@
 //! определение полноэкранного окна на переднем плане.
 
 use std::mem::size_of;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 use windows::core::{w, BOOL, PCWSTR};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -13,6 +15,77 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const HOST_CLASS: PCWSTR = w!("WBSLiveWallpaperRenderHost");
+
+/// WM_WTSSESSION_CHANGE и коды WTS: блокировка/разблокировка сеанса Windows.
+const WM_WTSSESSION_CHANGE: u32 = 0x02B1;
+const WTS_SESSION_LOCK: usize = 7;
+const WTS_SESSION_UNLOCK: usize = 8;
+
+/// Сеанс Windows заблокирован (Win+L, экран блокировки) — по уведомлениям WTS.
+static SESSION_LOCKED: AtomicBool = AtomicBool::new(false);
+
+/// Заблокирован ли текущий сеанс Windows.
+pub fn session_locked() -> bool {
+    SESSION_LOCKED.load(Ordering::Relaxed)
+}
+
+/// Работает ли ПК от батареи (ноутбук без питания от сети). На стационарных
+/// ПК с источником питания всегда `false`.
+pub fn on_battery() -> bool {
+    unsafe {
+        let mut st = windows::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+        if windows::Win32::System::Power::GetSystemPowerStatus(&mut st).is_err() {
+            return false;
+        }
+        // ACLineStatus: 0 — от батареи, 1 — от сети, 255 — неизвестно.
+        st.ACLineStatus == 0
+    }
+}
+
+/// Запущен ли удалённый сеанс (RDP).
+pub fn remote_session() -> bool {
+    unsafe { GetSystemMetrics(SM_REMOTESESSION) != 0 }
+}
+
+/// Выкачать очередь сообщений потока, которому принадлежит окно обоев.
+///
+/// Поток рендера владеет окном-хостом, но занят своим циклом, поэтому без явного
+/// насоса сообщений окно считается «не отвечающим» (`IsHungAppWindow`): любой
+/// внешний `SendMessage` (оболочка, DWM, диспетчер задач, утилиты) блокирует
+/// поток рендера на секунды — видео дёргается, а DWM может пометить окно
+/// призрачным, и на месте обоев остаётся чёрный экран. Поэтому сообщения
+/// разбираются на каждом шаге ожидания в цикле рендера.
+pub fn pump_messages() {
+    unsafe {
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+}
+
+/// Ждать до `deadline`, сразу обрабатывая сообщения окна. Вместо `sleep` на весь
+/// интервал кадра — `MsgWaitForMultipleObjects`: просыпаемся и на новое сообщение,
+/// и по таймеру.
+pub fn wait_until(deadline: Instant) {
+    loop {
+        pump_messages();
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let left_ms = (deadline - now).as_millis().min(50) as u32;
+        unsafe {
+            let _ = MsgWaitForMultipleObjects(None, false, left_ms.max(1), QS_ALLINPUT);
+        }
+    }
+}
+
+/// Короткая пауза с обработкой сообщений окна.
+pub fn wait_ms(ms: u64) {
+    wait_until(Instant::now() + std::time::Duration::from_millis(ms));
+}
 
 fn class_name_of(hwnd: HWND) -> String {
     let mut buf = [0u16; 128];
@@ -130,7 +203,22 @@ impl WallpaperHost {
             wp: WPARAM,
             lp: LPARAM,
         ) -> LRESULT {
-            unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
+            match msg {
+                // Рисует только D3D11: фон кистью не стираем, иначе мелькает чёрным.
+                WM_ERASEBKGND => LRESULT(1),
+                // Обоями управляет владелец процесса, а не случайный WM_CLOSE.
+                WM_CLOSE => LRESULT(0),
+                // Блокировка/разблокировка сеанса — для автопаузы.
+                WM_WTSSESSION_CHANGE => {
+                    match wp.0 {
+                        WTS_SESSION_LOCK => SESSION_LOCKED.store(true, Ordering::Relaxed),
+                        WTS_SESSION_UNLOCK => SESSION_LOCKED.store(false, Ordering::Relaxed),
+                        _ => {}
+                    }
+                    LRESULT(0)
+                }
+                _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
+            }
         }
         let cursor = unsafe { LoadCursorW(None, IDC_ARROW).unwrap_or_default() };
         let wc = WNDCLASSEXW {
@@ -164,6 +252,15 @@ impl WallpaperHost {
             )
             .map_err(|e| format!("CreateWindowExW: {e}"))?
         };
+        // Подписка на смену состояния сеанса (блокировка/разблокировка).
+        // Окно создаётся в потоке рендера, у которого есть насос сообщений.
+        unsafe {
+            let _ = windows::Win32::System::RemoteDesktop::WTSRegisterSessionNotification(
+                hwnd,
+                windows::Win32::System::RemoteDesktop::NOTIFY_FOR_THIS_SESSION,
+            );
+            SESSION_LOCKED.store(false, Ordering::Relaxed);
+        }
         let mut host = Self {
             hwnd,
             workerw: None,
@@ -177,6 +274,10 @@ impl WallpaperHost {
 
     pub fn workerw_handle(&self) -> Option<HWND> {
         self.workerw
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.visible
     }
 
     /// Показать окно обоев (только если оно уже встроено в WorkerW).
@@ -251,6 +352,29 @@ impl WallpaperHost {
         }
     }
 
+    /// Принудительно перепривязать окно к актуальному WorkerW и показать его
+    /// (даже если родитель не менялся). Возвращает `false`, если WorkerW
+    /// текущей оболочки не найден.
+    pub fn force_attach(&mut self) -> bool {
+        self.workerw = None;
+        let ok = self.attach();
+        if ok {
+            unsafe {
+                let _ = SetWindowPos(
+                    self.hwnd,
+                    Some(HWND_BOTTOM),
+                    0,
+                    0,
+                    self.width as i32,
+                    self.height as i32,
+                    SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                );
+                let _ = ShowWindow(self.hwnd, SW_SHOWNA);
+            }
+        }
+        ok
+    }
+
     /// При смене разрешения основного монитора вернуть новый размер и обновить окно.
     pub fn sync_monitor_size(&mut self) -> Option<(u32, u32)> {
         let (w, h) = primary_monitor_size();
@@ -313,15 +437,96 @@ pub fn foreground_fullscreen(host: HWND) -> Option<HWND> {
         if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
             return None;
         }
-        let m = mi.rcMonitor;
-        let covers = wr.left <= m.left + 2
-            && wr.top <= m.top + 2
-            && wr.right >= m.right - 2
-            && wr.bottom >= m.bottom - 2;
-        if covers {
+        let style = GetWindowLongPtrW(fg, GWL_STYLE) as u32;
+        if is_fullscreen_rect(IsZoomed(fg).as_bool(), style, wr, mi.rcMonitor) {
             Some(fg)
         } else {
             None
         }
+    }
+}
+
+/// Настоящий полноэкранный режим: окно без рамки и заголовка, не развёрнутое
+/// (maximized), покрывает весь монитор.
+///
+/// Развёрнутое окно тоже покрывает экран (у Chrome `rect=-8,-8,1928,1032`),
+/// но панель задач и рамка на месте — это не fullscreen, и обои не должны
+/// вставать на паузу. Окно с заголовком, растянутое вручную, — тоже.
+fn is_fullscreen_rect(zoomed: bool, style: u32, wr: RECT, m: RECT) -> bool {
+    if zoomed {
+        return false;
+    }
+    if style & (WS_CAPTION.0 | WS_THICKFRAME.0) == (WS_CAPTION.0 | WS_THICKFRAME.0) {
+        return false;
+    }
+    wr.left <= m.left + 2
+        && wr.top <= m.top + 2
+        && wr.right >= m.right - 2
+        && wr.bottom >= m.bottom - 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(l: i32, t: i32, r: i32, b: i32) -> RECT {
+        RECT {
+            left: l,
+            top: t,
+            right: r,
+            bottom: b,
+        }
+    }
+
+    #[test]
+    fn maximized_window_is_not_fullscreen() {
+        // Реальный WBS Browser: развёрнут, rect выходит за монитор на 8 px.
+        let m = rect(0, 0, 1920, 1032);
+        let wr = rect(-8, -8, 1928, 1032);
+        let framed = WS_CAPTION.0 | WS_THICKFRAME.0 | WS_VISIBLE.0;
+        assert!(!is_fullscreen_rect(true, framed, wr, m));
+        // Даже без стиля: maximized — не полный экран.
+        assert!(!is_fullscreen_rect(true, 0, wr, m));
+    }
+
+    #[test]
+    fn borderless_popup_covering_monitor_is_fullscreen() {
+        // Реальный стиль тестовой безрамочной формы 1920x1080: 0x16010000.
+        let style = 0x1601_0000u32;
+        assert_eq!(style & (WS_CAPTION.0 | WS_THICKFRAME.0), 0);
+        assert!(is_fullscreen_rect(
+            false,
+            style,
+            rect(0, 0, 1920, 1080),
+            rect(0, 0, 1920, 1080)
+        ));
+        // Допуск ±2 px на округление.
+        assert!(is_fullscreen_rect(
+            false,
+            style,
+            rect(-2, -1, 1922, 1081),
+            rect(0, 0, 1920, 1080)
+        ));
+    }
+
+    #[test]
+    fn windowed_and_manually_stretched_framed_are_not_fullscreen() {
+        let m = rect(0, 0, 1920, 1080);
+        let style = 0x1601_0000u32;
+        // Обычное окно.
+        assert!(!is_fullscreen_rect(
+            false,
+            style,
+            rect(100, 100, 900, 700),
+            m
+        ));
+        // Растянутое вручную окно с заголовком и рамкой.
+        let framed = WS_CAPTION.0 | WS_THICKFRAME.0;
+        assert!(!is_fullscreen_rect(
+            false,
+            framed,
+            rect(0, 0, 1920, 1080),
+            m
+        ));
     }
 }

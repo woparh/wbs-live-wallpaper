@@ -39,28 +39,30 @@ https://raw.githubusercontent.com/woparh/wbs-live-wallpaper/main/updates/wallpap
 {
   "schema": 1,
   "app": "WBS Live Wallpaper",
-  "version": "1.0.1",
-  "date": "2027-01-15",
+  "version": "2.0.0",
+  "date": "2026-12-29",
   "notes": "Короткое описание изменений для пользователя.",
   "patch": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v1.0.1/WBS-Live-Wallpaper-Update-1.0.1-from-1.0.0.qbsdiff",
-    "size": 1234567,
-    "sha256": "<64 hex-символа>",
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.0/WBS-Live-Wallpaper-Update-2.0.0-from-1.0.0.qbsdiff",
+    "size": 1438933,
+    "sha256": "0fceb0fdf4e1067a15cdb9f1d19b3413a4764f7aadba191b5ea5afc6cb558469",
     "minFrom": "1.0.0",
     "format": "qbsdiff"
   },
   "setup": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v1.0.1/WBS-Live-Wallpaper-Setup-1.0.1-x64.exe",
-    "size": 3742750,
-    "sha256": "<64 hex-символа>"
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.0/WBS-Live-Wallpaper-Setup-2.0.0-x64.exe",
+    "size": 1577881,
+    "sha256": "4d5ad65d5ba4be037a26fb58265d5c1becc18edd79c11d251c9a410707f80157"
   },
   "portable": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v1.0.1/WBS-Live-Wallpaper-1.0.1-x64-portable.zip",
-    "size": 9850000,
-    "sha256": "<64 hex-символа>"
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.0/WBS-Live-Wallpaper-2.0.0-x64-portable.zip",
+    "size": 1796793,
+    "sha256": "9abb6ae59471df7f0fd86d0792c7cfeb564f0f413aca8470554acd2645b16406"
   }
 }
 ```
+
+> Это пример структуры с фактическими значениями релиза 2.0.0; актуальные размеры и SHA-256 всегда берите из `updates/wallpaper.json`.
 
 Поля:
 
@@ -79,8 +81,9 @@ https://raw.githubusercontent.com/woparh/wbs-live-wallpaper/main/updates/wallpap
 
 ## Как выпустить новую версию
 
-1. Поднять версию в `Cargo.toml` (`version = "1.0.1"`), обновить `CHANGELOG.md`
-   и `releases/notes-1.0.1.md`.
+1. Поднять версию в `Cargo.toml`, `tauri.conf.json`, `installer\setup.nsi`
+   (значение по умолчанию) и `build-installer.ps1` берёт версию из `Cargo.toml`;
+   обновить `CHANGELOG.md` и `releases/notes-<версия>.md`.
 2. Собрать релиз и установщик:
    ```powershell
    cargo fmt
@@ -89,19 +92,25 @@ https://raw.githubusercontent.com/woparh/wbs-live-wallpaper/main/updates/wallpap
    cargo build --release --offline
    powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-installer.ps1
    ```
-3. Сгенерировать дельта-патч от предыдущего релизного exe:
+   Манифест `assets/app.manifest` (`asInvoker`, без UAC, PerMonitorV2,
+   longPathAware, зависимость `Microsoft.Windows.Common-Controls 6.0.0.0`)
+   встраивается всегда — и в release, и в debug, и в тестовые бинарники
+   (`tauri-build::try_build` + `WindowsAttributes`).
+3. Сгенерировать дельта-патч от предыдущего релизного exe. `wbs-patch.exe`
+   работает без прав администратора в любой сборке (release или debug):
    ```powershell
-   cargo run --release --offline --bin wbs-patch -- `
+   target\debug\wbs-patch.exe `
      dist\prev\wbs-live-wallpaper.exe `
      target\release\wbs-live-wallpaper.exe `
-     dist\WBS-Live-Wallpaper-Update-1.0.1-from-1.0.0.qbsdiff
+     dist\WBS-Live-Wallpaper-Update-2.0.0-from-1.0.0.qbsdiff
    ```
-   Утилита сама применяет патч к старому exe и сверяет результат с новым.
-   Старый exe (эталон для `minFrom = 1.0.0`) нужно сохранять в `dist\prev\`
-   после каждого релиза; в git он не хранится (артефакт).
+   Утилита сама применяет патч к старому exe и сверяет результат с новым
+   («восстановленный exe совпал побайтово»). Старый exe (эталон для
+   `minFrom = 1.0.0`) нужно сохранять в `dist\prev\` после каждого релиза; в git
+   он не хранится (артефакт).
 4. Собрать portable zip (`wbs-live-wallpaper.exe` + `LICENSE.txt`), посчитать
    SHA-256 всех файлов (`Get-FileHash -Algorithm SHA256`).
-5. Создать GitHub Release `v1.0.1` (без черновика не публиковать, пока не
+5. Создать GitHub Release `v2.0.0` (без черновика не публиковать, пока не
    готовы все файлы) и загрузить: патч, установщик, portable zip,
    `SHA256SUMS.txt`.
 6. Обновить `updates/wallpaper.json` (версия, дата, notes, url/size/sha256

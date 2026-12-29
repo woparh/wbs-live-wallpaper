@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WBS Live Wallpaper</title>
+  <link rel="stylesheet" href="vendor/theme.css">
+  <link rel="stylesheet" href="vendor/hub.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="pages.css">
+  <link rel="stylesheet" href="light.css">
+</head>
+<body data-theme="dark" data-accent="amethyst" data-wbsglass="on">
+  <div class="app-bg hub-root" id="app">
+    <div class="snow-layer" aria-hidden="true"><i></i><i></i><i></i></div>
+
+    <header class="titlebar" id="titlebar" data-tauri-drag-region>
+      <div class="tb-title" data-tauri-drag-region>
+        <span class="logo brand" data-logo="24" aria-hidden="true"></span>
+        <span class="tb-name brand-soft" data-tauri-drag-region>WB<span class="brand-violet">S</span> Live Wallpaper</span>
+        <span class="tb-sub" data-tauri-drag-region>живые обои рабочего стола</span>
+      </div>
+      <div class="spacer" data-tauri-drag-region></div>
+      <button type="button" class="tb-btn" id="win-min" aria-label="Свернуть окно" title="Свернуть">
+        <span class="ic-slot" data-ic="minus" data-size="15"></span>
+      </button>
+      <button type="button" class="tb-btn" id="win-max" aria-label="Развернуть окно" title="Развернуть">
+        <span class="ic-slot" data-ic="maximize" data-size="14"></span>
+      </button>
+      <button type="button" class="tb-btn close" id="win-close" aria-label="Скрыть в трей" title="Скрыть в трей">
+        <span class="ic-slot" data-ic="x" data-size="16"></span>
+      </button>
+    </header>
+
+    <div class="hub-body">
+      <aside class="rail glass" aria-label="Разделы программы">
+        <div class="rail-brand" title="WBS Live Wallpaper">
+          <span class="mark brand" data-logo="42"></span>
+        </div>
+        <nav class="rail-nav" aria-label="Разделы">
+          <button type="button" class="rail-item active" data-page="wallpaper" data-tip="Обои" aria-label="Обои">
+            <span class="ic-slot" data-ic="image" data-size="19"></span>
+          </button>
+          <button type="button" class="rail-item" data-page="playlist" data-tip="Плейлисты" aria-label="Плейлисты">
+            <span class="ic-slot" data-ic="listVideo" data-size="19"></span>
+          </button>
+          <span class="rail-sep" aria-hidden="true"></span>
+          <button type="button" class="rail-item" data-page="settings" data-tip="Настройки" aria-label="Настройки">
+            <span class="ic-slot" data-ic="settings" data-size="19"></span>
+          </button>
+          <button type="button" class="rail-item" data-page="about" data-tip="О программе" aria-label="О программе">
+            <span class="ic-slot" data-ic="info" data-size="19"></span>
+            <i class="rail-dot upd" id="rail-upd-dot" hidden></i>
+          </button>
+        </nav>
+        <button type="button" class="rail-fab" id="rail-add" data-tip="Выбрать обои" aria-label="Выбрать обои">
+          <span class="ic-slot" data-ic="folderOpen" data-size="20"></span>
+        </button>
+      </aside>
+
+      <main class="content" id="content">
+
+        <!-- ═══════════ ОБОИ ═══════════ -->
+        <section class="page" id="page-wallpaper" data-view="wallpaper">
+          <header class="page-head">
+            <div class="ph-text">
+              <h1>Обои</h1>
+              <div class="sub">Живые видео и фото за иконками рабочего стола. Выберите обои из библиотеки или добавьте свои — всё хранится локально.</div>
+            </div>
+            <div class="ph-right">
+              <span class="status-pill" id="status-pill"><i></i><span id="status-label">Запуск…</span></span>
+              <button type="button" class="btn icon sm" id="btn-prev" title="Предыдущие обои (Ctrl+Alt+B)" aria-label="Предыдущие обои"><span class="ic-slot" data-ic="skipBack" data-size="16"></span></button>
+              <button type="button" class="btn icon sm" id="btn-next" title="Следующие обои (Ctrl+Alt+N)" aria-label="Следующие обои"><span class="ic-slot" data-ic="skipForward" data-size="16"></span></button>
+              <button type="button" class="btn primary" id="btn-pick"><span class="ic-slot" data-ic="folderOpen" data-size="16"></span>Выбрать обои</button>
+            </div>
+          </header>
+
+          <div class="alert warn" id="error-bar" hidden>
+            <span class="ic-slot" data-ic="info" data-size="15"></span><span id="error-text"></span>
+          </div>
+
+          <div class="wp-layout">
+            <section class="glass lib-card" aria-label="Библиотека обоев">
+              <div class="card-head">
+                <div class="card-title">
+                  <span class="ico tint-cyan"><span class="ic-slot" data-ic="image" data-size="17"></span></span>
+                  <div><h3>Библиотека</h3><small id="lib-count">0 файлов</small></div>
+                </div>
+                <button type="button" class="btn sm" id="lib-import"><span class="ic-slot" data-ic="plus" data-size="15"></span>Добавить</button>
+              </div>
+              <div class="lib-toolbar">
+                <div class="search-box">
+                  <span class="ic-slot" data-ic="search" data-size="15"></span>
+                  <input type="search" class="field" id="lib-search" placeholder="Поиск по названию…" autocomplete="off" spellcheck="false">
+                </div>
+                <div class="seg" id="lib-filter" role="tablist" aria-label="Фильтр библиотеки">
+                  <button type="button" data-val="all" class="active">Все</button>
+                  <button type="button" data-val="fav">Избранное</button>
+                  <button type="button" data-val="recent">Недавние</button>
+                </div>
+                <div class="dd sel-sm" id="lib-sort" data-dd>
+                  <button type="button" class="field dd-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Сортировка"><span class="dd-val">По имени</span><span class="ic-slot dd-ic" data-ic="chevronDown" data-size="14"></span></button>
+                  <div class="dd-menu" role="listbox" aria-label="Сортировка" hidden>
+                    <button type="button" class="dd-opt active" role="option" aria-selected="true" data-val="name">По имени</button>
+                    <button type="button" class="dd-opt" role="option" aria-selected="false" data-val="size">По размеру</button>
+                    <button type="button" class="dd-opt" role="option" aria-selected="false" data-val="date">По дате</button>
+                  </div>
+                </div>
+                <button type="button" class="btn icon sm" id="lib-view" title="Вид: списком" aria-label="Переключить вид"><span class="ic-slot" data-ic="grid" data-size="15"></span></button>
+              </div>
+              <div class="lib-list" id="lib-list"></div>
+              <div class="empty-box" id="lib-empty" hidden>
+                <span class="ic-slot" data-ic="image" data-size="34"></span>
+                <span id="lib-empty-text">Библиотека пуста. Добавьте видео или фото — они появятся здесь.</span>
+                <button type="button" class="btn primary sm" id="lib-empty-add"><span class="ic-slot" data-ic="plus" data-size="15"></span>Добавить обои</button>
+              </div>
+              <div class="card-foot"><span class="hint">Двойной клик — поставить обоями. Файлы можно перетащить в окно.</span></div>
+            </section>
+
+            <aside class="glass now-card" aria-label="Сейчас на экране">
+              <div class="card-head">
+                <div class="card-title">
+                  <span class="ico tint-violet"><span class="ic-slot" data-ic="play" data-size="16"></span></span>
+                  <div><h3>Сейчас на экране</h3><small id="now-sub">ожидание</small></div>
+                </div>
+                <span class="chip" id="now-format" hidden></span>
+              </div>
+              <div class="now-preview" id="now-preview">
+                <img id="now-img" alt="Превью текущих обоев" hidden>
+                <div class="now-placeholder" id="now-placeholder">
+                  <span class="ic-slot" data-ic="monitor" data-size="40"></span>
+                  <span>Обои не выбраны</span>
+                </div>
+                <div class="now-badges" id="now-badges"></div>
+              </div>
+              <div class="now-name" id="now-name">Обои не выбраны</div>
+              <div class="now-kv" id="now-kv"></div>
+              <div class="now-actions">
+                <button type="button" class="btn primary now-main" id="btn-pause"><span class="ic-slot" data-ic="pause" data-size="16"></span><span id="btn-pause-label">Пауза</span></button>
+                <div class="now-row">
+                  <button type="button" class="btn sm grow" id="btn-force"><span class="ic-slot" data-ic="shield" data-size="15"></span>Применить принудительно</button>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- ═══════════ ПЛЕЙЛИСТЫ ═══════════ -->
+        <section class="page" id="page-playlist" data-view="playlist" hidden>
+          <header class="page-head">
+            <div class="ph-text">
+              <h1>Плейлисты</h1>
+              <div class="sub">Автосмена обоев по таймеру: соберите подборку из библиотеки, задайте интервал, перемешивание и цикл.</div>
+            </div>
+            <div class="ph-right">
+              <button type="button" class="btn primary" id="pl-new"><span class="ic-slot" data-ic="plus" data-size="16"></span>Новый плейлист</button>
+            </div>
+          </header>
+          <div class="pl-layout">
+            <section class="glass pl-side" aria-label="Список плейлистов">
+              <div class="card-head">
+                <div class="card-title">
+                  <span class="ico tint-pink"><span class="ic-slot" data-ic="listVideo" data-size="17"></span></span>
+                  <div><h3>Мои плейлисты</h3><small id="pl-count">0</small></div>
+                </div>
+              </div>
+              <div class="pl-list" id="pl-list"></div>
+              <div class="empty-box sm" id="pl-empty" hidden>
+                <span class="ic-slot" data-ic="listVideo" data-size="30"></span>
+                <span>Плейлистов пока нет.<br>Создайте первый — и обои начнут сменяться сами.</span>
+              </div>
+            </section>
+            <section class="glass pl-editor" id="pl-editor" aria-label="Редактор плейлиста"></section>
+          </div>
+        </section>
+
+        <!-- ═══════════ НАСТРОЙКИ ═══════════ -->
+        <section class="page" id="page-settings" data-view="settings" hidden>
+          <header class="page-head">
+            <div class="ph-text">
+              <h1>Настройки</h1>
+              <div class="sub">Внешний вид, воспроизведение, автопаузы и запуск. Изменения применяются сразу и сохраняются в config.json.</div>
+            </div>
+          </header>
+          <div class="set-cols" id="settings-root"></div>
+        </section>
+
+        <!-- ═══════════ О ПРОГРАММЕ ═══════════ -->
+        <section class="page" id="page-about" data-view="about" hidden>
+          <header class="page-head">
+            <div class="ph-text">
+              <h1>О программе</h1>
+              <div class="sub">WBS Live Wallpaper — живые видео и фото обои для Windows от WopBlockStudio (WBS).</div>
+            </div>
+            <div class="ph-right">
+              <span class="chip" id="about-ver-chip">v2.0.0</span>
+            </div>
+          </header>
+          <div id="about-root"></div>
+        </section>
+
+      </main>
+    </div>
+
+    <div class="drop-veil" id="drop-veil" hidden>
+      <div class="drop-card glass">
+        <span class="ic-slot" data-ic="upload" data-size="38"></span>
+        <b>Отпустите файлы</b>
+        <span>Они попадут в библиотеку и станут обоями</span>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" hidden></div>
+    <div id="modal-root"></div>
+  </div>
+
+  <script src="icons.js"></script>
+  <script src="settings.js"></script>
+  <script src="about.js"></script>
+  <script src="playlist.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

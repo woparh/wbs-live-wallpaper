@@ -8,7 +8,7 @@ pub const APP_DIR_NAME: &str = "WBS Live Wallpaper";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const APP_DISPLAY_NAME: &str = "WBS Live Wallpaper";
 
-/// Как вписывать видео в экран.
+/// Как вписывать видео/фото в экран.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FitMode {
@@ -16,6 +16,90 @@ pub enum FitMode {
     Cover,
     /// Вписать целиком, с чёрными полями.
     Contain,
+    /// Растянуть на весь экран (пропорции могут исказиться).
+    Stretch,
+    /// По центру в натуральную величину, без масштабирования.
+    Center,
+}
+
+impl FitMode {
+    /// Список режимов для интерфейса в порядке показа.
+    pub const ALL: [FitMode; 4] = [
+        FitMode::Cover,
+        FitMode::Contain,
+        FitMode::Stretch,
+        FitMode::Center,
+    ];
+
+    /// Идентификатор для интерфейса (совпадает с serde kebab-case).
+    pub fn id(self) -> &'static str {
+        match self {
+            FitMode::Cover => "cover",
+            FitMode::Contain => "contain",
+            FitMode::Stretch => "stretch",
+            FitMode::Center => "center",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            FitMode::Cover => "Заполнить",
+            FitMode::Contain => "Вписать",
+            FitMode::Stretch => "Растянуть",
+            FitMode::Center => "По центру",
+        }
+    }
+}
+
+/// Ступени скорости воспроизведения — единый список для интерфейса и конфига.
+pub const SPEED_STEPS: [f32; 5] = [0.5, 0.75, 1.0, 1.25, 1.5];
+
+/// Визуальные фильтры кадра (как в RustyWallpaper: яркость, контраст,
+/// насыщенность, оттенок, резкость). Хранятся в «человеческих» единицах.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Effects {
+    /// Яркость: −100…100 (0 — без изменений).
+    pub brightness: i16,
+    /// Контраст: −100…100 (0 — без изменений).
+    pub contrast: i16,
+    /// Насыщенность: −100…100 (0 — без изменений, −100 — ч/б).
+    pub saturation: i16,
+    /// Поворот оттенка: −180…180 градусов.
+    pub hue: i16,
+    /// Резкость (контурная резкость): 0…100.
+    pub sharpness: i16,
+}
+
+impl Effects {
+    #[allow(dead_code)]
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn normalized(self) -> Self {
+        Self {
+            brightness: self.brightness.clamp(-100, 100),
+            contrast: self.contrast.clamp(-100, 100),
+            saturation: self.saturation.clamp(-100, 100),
+            hue: self.hue.clamp(-180, 180),
+            sharpness: self.sharpness.clamp(0, 100),
+        }
+    }
+
+    /// Параметры для шейдера: `gFx = (яркость, контраст, насыщенность, оттенок-рад)`,
+    /// `gFx2 = (резкость, 0, 0, 0)`.
+    pub fn shader_params(self) -> ([f32; 4], [f32; 4]) {
+        let e = self.normalized();
+        let fx = [
+            e.brightness as f32 / 100.0,
+            1.0 + e.contrast as f32 / 100.0,
+            1.0 + e.saturation as f32 / 100.0,
+            e.hue as f32 * std::f32::consts::PI / 180.0,
+        ];
+        let fx2 = [e.sharpness as f32 / 100.0 * 1.5, 0.0, 0.0, 0.0];
+        (fx, fx2)
+    }
 }
 
 /// Тема оформления окна.
@@ -50,6 +134,19 @@ impl Accent {
         Accent::Fuchsia,
         Accent::Steel,
     ];
+
+    /// Идентификатор для интерфейса (совпадает с serde kebab-case и `body[data-accent]`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Accent::Amethyst => "amethyst",
+            Accent::Ice => "ice",
+            Accent::Coral => "coral",
+            Accent::Amber => "amber",
+            Accent::Pistachio => "pistachio",
+            Accent::Fuchsia => "fuchsia",
+            Accent::Steel => "steel",
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -102,6 +199,7 @@ impl Default for WbsGlass {
     }
 }
 
+#[allow(dead_code)] // эталонные формулы WBSGlass: в Tauri-интерфейсе стекло считает CSS, тесты сверяют числа
 impl WbsGlass {
     /// Плотность панели (доля непрозрачности), как в wbsglass.css:
     /// surface 0 → 0.25/0.24, 62 → 0.597/0.624, 100 → 0.81/0.86.
@@ -137,12 +235,37 @@ impl WbsGlass {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    /// Путь к MP4-файлу с обоями.
+    /// Путь к текущему файлу обоев: видео (MP4, MOV, WMV, AVI, MKV, WebM) или фото (JPG, PNG, BMP, GIF, WebP).
     pub video: Option<String>,
     pub fit: FitMode,
+    /// Скорость воспроизведения: ступени 0.5–1.5× (см. [`SPEED_STEPS`]).
+    pub speed: f32,
+    /// Предел частоты кадров: 0 — как в ролике, иначе 24/30/60/120.
+    pub fps_limit: u32,
+    /// Визуальные фильтры кадра.
+    pub effects: Effects,
+    /// Id активного плейлиста из `playlists.json` (как `assignment.playlist`
+    /// в RustyWallpaper). `None` — играет одиночный файл `video`.
+    pub active_playlist: Option<String>,
+    /// Индекс текущего элемента активного плейлиста (сохраняется между
+    /// запусками, как `assignment.playlist_index` в референсе).
+    pub playlist_index: usize,
+    /// Устаревшее поле старых конфигов (<= 1.0.x): плоский список путей.
+    /// При запуске мигрируется в `playlists.json` (`playlist::migrate_legacy_playlist`).
+    pub playlist: Vec<String>,
+    /// Устаревшее: интервал в минутах старого плейлиста. 0 — «по окончании ролика».
+    pub playlist_interval_min: u32,
     pub autostart: bool,
     pub start_minimized: bool,
     pub pause_on_fullscreen: bool,
+    /// Пауза при работе ноутбука от батареи.
+    pub pause_on_battery: bool,
+    /// Пауза, пока сеанс Windows заблокирован.
+    pub pause_on_lock: bool,
+    /// Пауза в удалённом сеансе (RDP).
+    pub pause_on_remote: bool,
+    /// Глобальные горячие клавиши: Ctrl+Alt+P (пауза), Ctrl+Alt+N (следующие обои).
+    pub hotkeys: bool,
     pub theme: ThemeMode,
     pub accent: Accent,
     /// Стекло WBSGlass: прозрачное окно, тёмная вуаль, панели с преломляющей кромкой.
@@ -158,24 +281,42 @@ impl Default for Config {
         Self {
             video: None,
             fit: FitMode::Cover,
+            speed: 1.0,
+            fps_limit: 0,
+            effects: Effects::default(),
+            active_playlist: None,
+            playlist_index: 0,
+            playlist: Vec::new(),
+            playlist_interval_min: 0,
             autostart: false,
             start_minimized: false,
             pause_on_fullscreen: true,
+            pause_on_battery: false,
+            pause_on_lock: false,
+            pause_on_remote: false,
+            hotkeys: true,
             theme: ThemeMode::Dark,
             accent: Accent::Amethyst,
             wbsglass: WbsGlass::default(),
             check_updates: true,
-            window_size: Some([1040.0, 700.0]),
+            // None — размер по умолчанию из tauri.conf.json (1120×740).
+            window_size: None,
         }
     }
 }
 
 impl Config {
+    /// Разобрать JSON конфига (терпимо к BOM в начале файла — его добавляют
+    /// Блокнот и PowerShell).
+    pub fn from_json(text: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str::<Config>(text.trim_start_matches('\u{feff}'))
+    }
+
     /// Загрузить конфиг; при отсутствии или повреждении файла вернуть значения по умолчанию.
     pub fn load(path: &Path) -> Self {
         fs::read_to_string(path)
             .ok()
-            .and_then(|text| serde_json::from_str::<Config>(&text).ok())
+            .and_then(|text| Config::from_json(&text).ok())
             .unwrap_or_default()
     }
 
@@ -204,6 +345,49 @@ impl Config {
             .as_ref()
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
+    }
+
+    /// Скорость, приведённая к ближайшей ступени интерфейса (0.5–1.5×).
+    /// Защищает от мусора в конфиге и гарантирует, что подсветка в UI
+    /// совпадает с реальной скоростью воспроизведения.
+    pub fn speed_clamped(&self) -> f32 {
+        if !self.speed.is_finite() {
+            return 1.0;
+        }
+        SPEED_STEPS
+            .iter()
+            .copied()
+            .min_by(|a, b| (a - self.speed).abs().total_cmp(&(b - self.speed).abs()))
+            .unwrap_or(1.0)
+    }
+
+    /// Устаревший список путей старого конфига (без пустых строк).
+    pub fn legacy_playlist_paths(&self) -> Vec<PathBuf> {
+        self.playlist
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .collect()
+    }
+}
+
+/// Поддерживаемые типы обоев по расширению файла.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaKind {
+    Video,
+    Image,
+}
+
+pub fn media_kind(path: &Path) -> MediaKind {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "jpg" | "jpeg" | "png" | "bmp" | "gif" | "webp" | "tif" | "tiff" => MediaKind::Image,
+        _ => MediaKind::Video,
     }
 }
 
@@ -248,12 +432,145 @@ mod tests {
     }
 
     #[test]
+    fn new_defaults_keep_old_behaviour() {
+        let c = Config::default();
+        assert_eq!(c.speed, 1.0);
+        assert_eq!(c.fps_limit, 0);
+        assert!(c.effects.is_default());
+        assert!(c.active_playlist.is_none());
+        assert_eq!(c.playlist_index, 0);
+        assert!(c.playlist.is_empty());
+        assert_eq!(c.playlist_interval_min, 0);
+        assert!(!c.pause_on_battery && !c.pause_on_lock && !c.pause_on_remote);
+        assert!(c.hotkeys);
+        assert_eq!(c.speed_clamped(), 1.0);
+        let bad = Config {
+            speed: f32::NAN,
+            ..Config::default()
+        };
+        assert_eq!(bad.speed_clamped(), 1.0);
+        let fast = Config {
+            speed: 99.0,
+            ..Config::default()
+        };
+        assert_eq!(fast.speed_clamped(), 1.5);
+        // Значения вне сетки интерфейса округляются к ближайшей ступени.
+        let near = Config {
+            speed: 0.7,
+            ..Config::default()
+        };
+        assert_eq!(near.speed_clamped(), 0.75);
+        let slow = Config {
+            speed: -3.0,
+            ..Config::default()
+        };
+        assert_eq!(slow.speed_clamped(), 0.5);
+        for step in SPEED_STEPS {
+            let c = Config {
+                speed: step,
+                ..Config::default()
+            };
+            assert_eq!(c.speed_clamped(), step);
+        }
+    }
+
+    #[test]
+    fn fit_modes_roundtrip_kebab_case() {
+        for (fit, json) in [
+            (FitMode::Cover, "\"cover\""),
+            (FitMode::Contain, "\"contain\""),
+            (FitMode::Stretch, "\"stretch\""),
+            (FitMode::Center, "\"center\""),
+        ] {
+            let s = serde_json::to_string(&fit).unwrap();
+            assert_eq!(s, json);
+            let back: FitMode = serde_json::from_str(json).unwrap();
+            assert_eq!(back, fit);
+        }
+        assert_eq!(FitMode::Cover.label(), "Заполнить");
+        assert_eq!(FitMode::Center.label(), "По центру");
+    }
+
+    #[test]
+    fn effects_shader_params() {
+        let (fx, fx2) = Effects::default().shader_params();
+        assert_eq!(fx, [0.0, 1.0, 1.0, 0.0]);
+        assert_eq!(fx2, [0.0, 0.0, 0.0, 0.0]);
+        let e = Effects {
+            brightness: 50,
+            contrast: -50,
+            saturation: 100,
+            hue: 90,
+            sharpness: 100,
+        };
+        let (fx, fx2) = e.shader_params();
+        assert!((fx[0] - 0.5).abs() < 1e-6);
+        assert!((fx[1] - 0.5).abs() < 1e-6);
+        assert!((fx[2] - 2.0).abs() < 1e-6);
+        assert!((fx[3] - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!((fx2[0] - 1.5).abs() < 1e-6);
+        // Мусорные значения обрезаются.
+        let wild = Effects {
+            brightness: 999,
+            contrast: -999,
+            saturation: 999,
+            hue: 999,
+            sharpness: 999,
+        }
+        .shader_params();
+        assert_eq!(wild.0[0], 1.0);
+        assert_eq!(wild.0[1], 0.0);
+        assert_eq!(wild.0[2], 2.0);
+        assert!((wild.0[3] - std::f32::consts::PI).abs() < 1e-5);
+        assert_eq!(wild.1[0], 1.5);
+    }
+
+    #[test]
+    fn media_kind_by_extension() {
+        assert_eq!(media_kind(Path::new(r"D:\a\b.MP4")), MediaKind::Video);
+        assert_eq!(media_kind(Path::new(r"D:\a\photo.JPG")), MediaKind::Image);
+        assert_eq!(media_kind(Path::new(r"D:\a\pic.webp")), MediaKind::Image);
+        assert_eq!(media_kind(Path::new(r"D:\a\anim.gif")), MediaKind::Image);
+        assert_eq!(media_kind(Path::new("noext")), MediaKind::Video);
+    }
+
+    #[test]
+    fn playlist_paths_filters_blank() {
+        let c = Config {
+            playlist: vec!["  ".into(), r"D:\a.mp4".into(), r" D:\b.jpg ".into()],
+            ..Config::default()
+        };
+        let p = c.legacy_playlist_paths();
+        assert_eq!(
+            p,
+            vec![PathBuf::from(r"D:\a.mp4"), PathBuf::from(r"D:\b.jpg")]
+        );
+    }
+
+    #[test]
     fn roundtrip_through_file() {
         let dir = temp_dir("roundtrip");
         let path = dir.join("nested").join("config.json");
         let cfg = Config {
             video: Some(r"C:\Users\awopa\Videos\обои с пробелами.mp4".into()),
             fit: FitMode::Contain,
+            speed: 1.25,
+            fps_limit: 30,
+            effects: Effects {
+                brightness: 12,
+                contrast: -8,
+                saturation: 20,
+                hue: -45,
+                sharpness: 30,
+            },
+            active_playlist: Some("pl-1".into()),
+            playlist_index: 2,
+            playlist: vec![r"D:\roll.mp4".into(), r"D:\photo.jpg".into()],
+            playlist_interval_min: 15,
+            pause_on_battery: true,
+            pause_on_lock: true,
+            pause_on_remote: true,
+            hotkeys: false,
             autostart: true,
             start_minimized: true,
             pause_on_fullscreen: false,
@@ -292,6 +609,20 @@ mod tests {
         assert!(c.wbsglass.on);
         assert_eq!(c.wbsglass.surface, 62);
         assert!(c.check_updates);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn utf8_bom_json_loads() {
+        let dir = temp_dir("bom");
+        let path = dir.join("config.json");
+        let text = "\u{feff}{\"fit\":\"center\",\"speed\":0.5,\"effects\":{\"contrast\":25}}";
+        fs::write(&path, text).unwrap();
+        let c = Config::load(&path);
+        assert_eq!(c.fit, FitMode::Center);
+        assert_eq!(c.speed, 0.5);
+        assert_eq!(c.effects.contrast, 25);
+        assert!(c.pause_on_fullscreen);
         let _ = fs::remove_dir_all(&dir);
     }
 

@@ -521,11 +521,11 @@ pub fn snapshot(slot: &UpdateSlot) -> UpdateState {
     })
 }
 
-fn set_phase(slot: &UpdateSlot, ctx: &egui::Context, phase: UpdatePhase) {
+fn set_phase(slot: &UpdateSlot, wake: &crate::state::Wake, phase: UpdatePhase) {
     if let Ok(mut s) = slot.lock() {
         s.phase = phase;
     }
-    ctx.request_repaint();
+    wake();
 }
 
 /// Проверить манифест (синхронно). `Ok(None)` — установлена последняя версия.
@@ -540,7 +540,7 @@ pub fn check_now(url: &str, current: &str) -> Result<Option<Manifest>, String> {
 }
 
 /// Фоновая проверка обновлений. Повторный вызов во время загрузки игнорируется.
-pub fn spawn_check(slot: UpdateSlot, ctx: egui::Context) {
+pub fn spawn_check(slot: UpdateSlot, wake: crate::state::Wake) {
     {
         let Ok(mut s) = slot.lock() else { return };
         if !matches!(
@@ -555,33 +555,36 @@ pub fn spawn_check(slot: UpdateSlot, ctx: egui::Context) {
         s.phase = UpdatePhase::Checking;
         s.manifest = None;
     }
-    ctx.request_repaint();
+    wake();
     std::thread::Builder::new()
         .name("wbs-update-check".into())
-        .spawn(move || match check_now(MANIFEST_URL, APP_VERSION) {
-            Ok(Some(m)) => {
-                crate::log::info(&format!("обновление доступно: {}", m.version));
-                if let Ok(mut s) = slot.lock() {
-                    s.manifest = Some(m);
-                    s.phase = UpdatePhase::Available;
+        .spawn(move || {
+            match check_now(MANIFEST_URL, APP_VERSION) {
+                Ok(Some(m)) => {
+                    crate::log::info(&format!("обновление доступно: {}", m.version));
+                    if let Ok(mut s) = slot.lock() {
+                        s.manifest = Some(m);
+                        s.phase = UpdatePhase::Available;
+                    }
+                }
+                Ok(None) => {
+                    if let Ok(mut s) = slot.lock() {
+                        s.manifest = None;
+                        s.phase = UpdatePhase::UpToDate;
+                    }
+                }
+                Err(e) => {
+                    crate::log::warn(&format!("проверка обновлений: {e}"));
+                    set_phase(&slot, &wake, UpdatePhase::Error(e));
                 }
             }
-            Ok(None) => {
-                if let Ok(mut s) = slot.lock() {
-                    s.manifest = None;
-                    s.phase = UpdatePhase::UpToDate;
-                }
-            }
-            Err(e) => {
-                crate::log::warn(&format!("проверка обновлений: {e}"));
-                set_phase(&slot, &ctx, UpdatePhase::Error(e));
-            }
+            wake();
         })
         .ok();
 }
 
 /// Скачать дельта-патч, проверить SHA-256 и подготовить новый exe.
-pub fn spawn_fetch(slot: UpdateSlot, ctx: egui::Context) {
+pub fn spawn_fetch(slot: UpdateSlot, wake: crate::state::Wake) {
     let (manifest, exe) = {
         let Ok(mut s) = slot.lock() else { return };
         if !matches!(s.phase, UpdatePhase::Available) {
@@ -597,13 +600,14 @@ pub fn spawn_fetch(slot: UpdateSlot, ctx: egui::Context) {
         };
         (m, s.current_exe.clone())
     };
-    ctx.request_repaint();
+    wake();
     let slot_for_thread = slot.clone();
     let slot_for_err = slot.clone();
-    let ctx_for_thread = ctx.clone();
+    let wake_for_thread = wake.clone();
     let res = std::thread::Builder::new()
         .name("wbs-update-fetch".into())
         .spawn(move || {
+            let progress_wake = wake_for_thread.clone();
             let result = (|| -> Result<PathBuf, String> {
                 let patch = match manifest.availability(APP_VERSION) {
                     Ok(Availability::Patch(p)) => p,
@@ -618,7 +622,7 @@ pub fn spawn_fetch(slot: UpdateSlot, ctx: egui::Context) {
                         if let Ok(mut s) = slot.lock() {
                             s.phase = UpdatePhase::Downloading { done, total };
                         }
-                        ctx.request_repaint();
+                        progress_wake();
                     })?;
                 if !patch.sha256.eq_ignore_ascii_case(&sha) {
                     let _ = fs::remove_file(&patch_path);
@@ -645,10 +649,10 @@ pub fn spawn_fetch(slot: UpdateSlot, ctx: egui::Context) {
                 }
                 Err(e) => {
                     crate::log::warn(&format!("подготовка обновления: {e}"));
-                    set_phase(&slot_for_thread, &ctx_for_thread, UpdatePhase::Error(e));
+                    set_phase(&slot_for_thread, &wake_for_thread, UpdatePhase::Error(e));
                 }
             }
-            ctx_for_thread.request_repaint();
+            wake_for_thread();
         });
     if let Err(e) = res {
         if let Ok(mut s) = slot_for_err.lock() {
@@ -659,7 +663,7 @@ pub fn spawn_fetch(slot: UpdateSlot, ctx: egui::Context) {
 
 /// Запустить подготовленный exe-помощник. Возвращает `true`, если приложению
 /// нужно завершиться для установки.
-pub fn start_install(slot: &UpdateSlot, ctx: &egui::Context, show_after: bool) -> bool {
+pub fn start_install(slot: &UpdateSlot, wake: &crate::state::Wake, show_after: bool) -> bool {
     let Ok(mut s) = slot.lock() else { return false };
     if let UpdatePhase::Ready { staged, .. } = &s.phase {
         let staged = PathBuf::from(staged);
@@ -668,12 +672,12 @@ pub fn start_install(slot: &UpdateSlot, ctx: &egui::Context, show_after: bool) -
             Ok(()) => {
                 s.phase = UpdatePhase::Installing;
                 crate::log::info("запущен помощник установки обновления");
-                ctx.request_repaint();
+                wake();
                 return true;
             }
             Err(e) => {
                 s.phase = UpdatePhase::Error(e);
-                ctx.request_repaint();
+                wake();
             }
         }
     }
@@ -883,18 +887,52 @@ mod tests {
 
     #[test]
     fn shipping_manifest_is_valid() {
+        fn assert_hex64(s: &str, what: &str) {
+            assert!(
+                s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "{what}: SHA-256 должен быть 64 hex-символа в нижнем регистре, получено {s:?}"
+            );
+        }
         let m: Manifest = serde_json::from_str(include_str!("../updates/wallpaper.json"))
             .expect("updates/wallpaper.json должен парситься");
         m.validate().expect("манифест должен проходить проверку");
         assert_eq!(m.version, APP_VERSION);
         // Для текущей версии манифест должен говорить «актуальная версия».
         assert!(m.availability(APP_VERSION).is_err());
+        let release = format!(
+            "https://github.com/woparh/wbs-live-wallpaper/releases/download/v{APP_VERSION}/"
+        );
         let setup = m.setup.as_ref().expect("в манифесте есть установщик");
-        assert!(setup
-            .url
-            .starts_with("https://github.com/woparh/wbs-live-wallpaper/releases/download/v1.0.0/"));
-        assert_eq!(setup.sha256.len(), 64);
+        assert!(setup.url.starts_with(&release), "{}", setup.url);
+        assert!(setup.size > 0);
+        assert_hex64(&setup.sha256, "setup");
         let portable = m.portable.as_ref().expect("в манифесте есть portable");
-        assert_eq!(portable.sha256.len(), 64);
+        assert!(portable.url.starts_with(&release), "{}", portable.url);
+        assert!(portable.size > 0);
+        assert_hex64(&portable.sha256, "portable");
+        // С 1.0.1 манифест несёт дельта-патч от предыдущей версии. Не привязываемся
+        // к конкретному номеру `minFrom`, чтобы тест не ломался на следующем релизе.
+        if let Some(patch) = m.patch.as_ref() {
+            assert!(patch.url.starts_with(&release), "{}", patch.url);
+            assert!(patch.url.ends_with(".qbsdiff"), "{}", patch.url);
+            assert!(patch.size > 0);
+            assert_hex64(&patch.sha256, "patch");
+            assert_ne!(patch.min_from, APP_VERSION);
+            assert!(
+                parse_version(&patch.min_from).is_some(),
+                "{}",
+                patch.min_from
+            );
+            assert!(matches!(
+                m.availability(&patch.min_from)
+                    .expect("патч доступен с версии minFrom"),
+                Availability::Patch(_)
+            ));
+        } else {
+            assert_eq!(
+                APP_VERSION, "1.0.0",
+                "начиная с 1.0.1 в манифесте обязан быть дельта-патч"
+            );
+        }
     }
 }

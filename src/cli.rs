@@ -15,10 +15,20 @@ pub struct ApplyUpdate {
 pub struct Cli {
     pub video: Option<PathBuf>,
     pub minimized: bool,
+    /// `--show`: показать окно при запуске даже при `start_minimized` в настройках.
+    pub show: bool,
     pub exit: bool,
     pub version: bool,
     pub help: bool,
     pub apply_update: Option<ApplyUpdate>,
+    /// `--next`: следующее обои (у запущенного экземпляра или плейлиста).
+    pub next: bool,
+    /// `--previous`: предыдущие обои.
+    pub previous: bool,
+    /// `--force`: принудительно перепривязать обои к рабочему столу и показать.
+    pub force: bool,
+    /// `--playlist <id>`: запустить плейлист по id из `playlists.json`.
+    pub playlist: Option<String>,
 }
 
 /// Аргументы без имени программы.
@@ -36,6 +46,26 @@ where
             "--version" | "-V" => cli.version = true,
             "--help" | "-h" => cli.help = true,
             "--show" => show = true,
+            "--next" => cli.next = true,
+            "--previous" | "--prev" => cli.previous = true,
+            "--force" | "--apply" => cli.force = true,
+            "--playlist" => {
+                if let Some(v) = it.next() {
+                    let s = v.trim().trim_matches('"').to_string();
+                    if !s.is_empty() {
+                        cli.playlist = Some(s);
+                    }
+                }
+            }
+            _ if arg.starts_with("--playlist=") => {
+                let s = arg["--playlist=".len()..]
+                    .trim()
+                    .trim_matches('"')
+                    .to_string();
+                if !s.is_empty() {
+                    cli.playlist = Some(s);
+                }
+            }
             "--apply-update" => {
                 let pid = it.next().and_then(|v| v.trim().parse::<u32>().ok());
                 let target = it.next().map(|v| PathBuf::from(v.trim().trim_matches('"')));
@@ -67,6 +97,7 @@ where
             }
         }
     }
+    cli.show = show;
     if let Some(a) = &mut cli.apply_update {
         a.show = show;
     }
@@ -130,6 +161,14 @@ mod tests {
     }
 
     #[test]
+    fn show_flag_requests_visible_start() {
+        assert!(p(&["--show"]).show);
+        assert!(!p(&[]).show);
+        assert!(!p(&["--minimized"]).show);
+        assert!(p(&["--minimized", "--show"]).show);
+    }
+
+    #[test]
     fn version_and_help() {
         assert!(p(&["--version"]).version);
         assert!(p(&["-V"]).version);
@@ -141,6 +180,23 @@ mod tests {
     fn video_without_value_is_ignored() {
         let c = p(&["--video"]);
         assert!(c.video.is_none());
+    }
+
+    #[test]
+    fn transport_and_playlist_args() {
+        let c = p(&["--next"]);
+        assert!(c.next && !c.previous);
+        let c = p(&["--previous"]);
+        assert!(c.previous && !c.next);
+        let c = p(&["--playlist", "pl-2"]);
+        assert_eq!(c.playlist.as_deref(), Some("pl-2"));
+        let c = p(&["--playlist=pl-3"]);
+        assert_eq!(c.playlist.as_deref(), Some("pl-3"));
+        assert!(p(&["--playlist"]).playlist.is_none());
+        assert!(p(&["--playlist="]).playlist.is_none());
+        assert!(p(&["--force"]).force);
+        assert!(p(&["--apply"]).force);
+        assert!(!p(&["--next"]).force);
     }
 
     #[test]

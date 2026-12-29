@@ -1,9 +1,14 @@
 //! Общее состояние приложения, доступное UI, оболочке и потоку рендера.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::config::Config;
 use crate::render::mf::VideoInfo;
+
+/// Будильник интерфейса: оболочка и поток обновлений дёргают его, чтобы окно
+/// перечитало состояние (в Tauri — событие `state-changed`).
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EngineStatus {
@@ -30,8 +35,18 @@ pub struct AppState {
     /// Увеличивается при каждом новом превью — UI понимает, когда обновить текстуру.
     pub preview_seq: u64,
     pub file_size: u64,
+    /// Файл, который сейчас реально показан (обновляется потоком рендера,
+    /// включая переключения плейлиста).
+    pub current: Option<PathBuf>,
     pub manual_pause: bool,
+    /// Причина автопаузы: «полный экран», «сеанс заблокирован», «удалённый сеанс»,
+    /// «работа от батареи» или пустая строка.
+    pub overlay_reason: String,
     pub overlay_pause: bool,
+    /// Фактический интервал автосмены активного плейлиста в секундах:
+    /// `None` — плейлист не вращается, `Some(0)` — вручную или автосмена
+    /// остановлена в конце списка без цикла (`rotation.playlist.seconds`).
+    pub rotation_seconds: Option<u32>,
     pub attached: bool,
     pub error: Option<String>,
     pub window_visible: bool,
@@ -55,8 +70,11 @@ impl AppState {
             preview: None,
             preview_seq: 0,
             file_size: 0,
+            current: None,
             manual_pause: false,
+            overlay_reason: String::new(),
             overlay_pause: false,
+            rotation_seconds: None,
             attached: false,
             error: None,
             window_visible: true,

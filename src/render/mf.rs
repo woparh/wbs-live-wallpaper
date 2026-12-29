@@ -69,6 +69,7 @@ pub struct VideoInfo {
 }
 
 impl VideoInfo {
+    #[allow(dead_code)] // соотношение сторон кадра: используется тестами и пригодится рендеру
     pub fn aspect(&self) -> f32 {
         if self.height == 0 {
             16.0 / 9.0

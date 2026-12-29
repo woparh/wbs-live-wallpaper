@@ -1,6 +1,12 @@
-//! Автозапуск при входе в Windows: HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
+//! Автозапуск при входе в Windows.
+//!
+//! Программа работает с обычными правами пользователя (`asInvoker`, без UAC),
+//! поэтому автозапуск — запись в `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`:
+//! `"<текущий exe>" --minimized`. Ключ пользовательский, права администратора не
+//! нужны; при входе в Windows обои запускаются свёрнутыми в трей.
 
 use std::path::Path;
+
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Registry::{
@@ -21,7 +27,7 @@ pub fn run_command_for(exe: &Path) -> String {
 }
 
 /// Есть ли запись автозапуска в реестре.
-pub fn is_enabled() -> bool {
+fn registry_enabled() -> bool {
     unsafe {
         let mut hkey = HKEY::default();
         let key = wide(RUN_KEY);
@@ -50,12 +56,6 @@ pub fn is_enabled() -> bool {
     }
 }
 
-/// Включить автозапуск для текущего exe (`"<exe>" --minimized`).
-pub fn enable() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
-    set_command(&run_command_for(&exe))
-}
-
 fn set_command(cmd: &str) -> Result<(), String> {
     unsafe {
         let mut hkey = HKEY::default();
@@ -82,8 +82,7 @@ fn set_command(cmd: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Выключить автозапуск (отсутствие записи — не ошибка).
-pub fn disable() -> Result<(), String> {
+fn delete_run_value() -> Result<(), String> {
     unsafe {
         let mut hkey = HKEY::default();
         let key = wide(RUN_KEY);
@@ -108,7 +107,25 @@ pub fn disable() -> Result<(), String> {
     Ok(())
 }
 
-/// Привести запись в реестре в соответствие с настройкой.
+// ───────────────────────── Публичный API ─────────────────────────
+
+/// Включён ли автозапуск (запись `HKCU\...\Run`).
+pub fn is_enabled() -> bool {
+    registry_enabled()
+}
+
+/// Включить автозапуск для текущего exe: запись в `HKCU\...\Run` (`--minimized`).
+pub fn enable() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("current_exe: {e}"))?;
+    set_command(&run_command_for(&exe))
+}
+
+/// Выключить автозапуск (отсутствие записи — не ошибка).
+pub fn disable() -> Result<(), String> {
+    delete_run_value()
+}
+
+/// Привести автозапуск в соответствие с настройкой.
 pub fn sync(enabled: bool) -> Result<(), String> {
     if enabled {
         enable()
