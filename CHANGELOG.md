@@ -16,6 +16,11 @@
 - Тесты: `cargo test --offline` — 61 passed, 0 failed (новый `noredirection_bit_blocks_child_visibility`); `cargo clippy --offline --all-targets -- -D warnings` — чисто; `cargo fmt` — чисто.
 - Живой эксперимент до правок (тестовый профиль, установленная 2.0.0): `SetParent(host, NULL)` + `SetWindowPos(host, overlay 0x20190)` → снимок реального экрана `desktop-float2.png` показал новогодние обои под иконками (центр RGB 79,107,186; угол 26,30,67); через ~2 с приложение возвращало окно в `WorkerW` и обои исчезали.
 - Release 2.0.1 на тестовом профиле (`--minimized`): лог `=== WBS Live Wallpaper 2.0.1 ===`, `host создан: 1920x1080, WorkerW=None, overlay=Some(HWND(0x20190)), attached=true`; хост `WBSLiveWallpaperRenderHost` `0x48C071E` — top-level (`parent=0x0`), `visible=True`, 1920×1080, style `0x94000000`, ex `0x08000080`, в Z-порядке над `Progman 0x201CA` и сразу под `GPUI::Window 0x20190` (между ними только невидимые IME); `Tauri Window` `visible=False`; PrintWindow хоста 1920×1080 — meanLuma 89.03, центр RGB 78,107,189; выход `--exit` штатный.
+- Установленная 2.0.0 обновлена тихим `/S` установщика 2.0.1 (`DisplayVersion=2.0.1`, `EstimatedSize=4343`, exe `74bbc244…ccb`, запись `HKCU\...\Run` прежняя — `--minimized`); штатный путь «Проверить обновления» в 2.0.0 → 2.0.1 не прокликивался (манифест проверен тестом `shipping_manifest_is_valid`, патч — round-trip).
+- **Реальный экран установленной 2.0.1** (`CopyFromScreen`, 21:53–21:54): обои видны на рабочем столе под иконками (ночное небо, ёлка, снег) вокруг окна WBS Launcher (`installed-201-screen2.png`); хост pid 23104 (`0x62907C2`) — в Z-порядке сразу под `GPUI::Window 0x20190` и над `Progman 0x201CA`; `Tauri Window 0x37D035C` `visible=False`; в логе после 21:50:32 нет событий перепривязки или автопаузы.
+
+### Публикация 2.0.1 (2026-12-29, по согласию Андрея)
+- Коммит `c8904eb` → `main`/`origin/main`; тег и GitHub Release `v2.0.1` (latest, draft=false, pre=false): setup, portable, патч 2.0.0→2.0.1, `SHA256SUMS.txt`. Анонимное скачивание всех трёх файлов совпало по размеру и SHA-256 с `updates/wallpaper.json`; `releases/latest` → `v2.0.1`; raw-манифест → `version=2.0.1`, `minFrom=2.0.0`.
 
 ## 2.0.0 — 2026-12-29
 
