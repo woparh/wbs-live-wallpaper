@@ -2,12 +2,16 @@
 //! размер основного монитора, переподхват после перезапуска оболочки и
 //! определение полноэкранного окна на переднем плане.
 //!
-//! Не все оболочки Windows рисуют рабочий стол через `WorkerW`. Например,
-//! RustyFiles (замена оболочки) держит фиктивный `Progman` с
-//! `WS_EX_NOREDIRECTIONBITMAP` — дочерние окна такого окна DWM не выводит, —
-//! а прозрачный слой с иконками рисует собственным окном верхнего уровня над
-//! ним. Для таких оболочек хост остаётся обычным окном верхнего уровня и
-//! ставится в Z-порядке сразу под окном рабочего стола (иконок).
+//! RustyFiles 1.3.5 (замена оболочки, `rf-wallhost`) держит собственный
+//! `Progman` (с `SHELLDLL_DefView`/`SysListView32`) и по `0x052C` создаёт
+//! дочерний `WorkerW`. Пока в нём нет видимого окна живых обоев, оболочка
+//! рисует рабочий стол своим непрозрачным DesktopCover (обои Windows +
+//! иконки). Как только потомком `WorkerW` становится наш хост на весь экран
+//! (≥ половины монитора), RustyFiles сам делает DesktopCover прозрачным
+//! (see-through для живых обоев) — при включённой настройке
+//! `desktop_live_wallpaper` («Работать с живыми обоями»). Поэтому основной
+//! путь — классическое встраивание в `WorkerW`; плавающий режим верхнего
+//! уровня под окном иконок остался запасным для оболочек без `Progman`.
 
 use std::mem::size_of;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -94,6 +98,51 @@ pub fn wait_ms(ms: u64) {
     wait_until(Instant::now() + std::time::Duration::from_millis(ms));
 }
 
+/// RustyFiles 1.3.5 отдаёт рабочий стол живым обоям (делает свой DesktopCover
+/// прозрачным), только когда включена его настройка `desktop_live_wallpaper`
+/// («Работать с живыми обоями»). Наша программа сама включает её в
+/// `%APPDATA%\rustyfiles\settings.toml`, если RustyFiles установлен, а
+/// настройка выключена: пользователю не нужно ничего переключать вручную.
+/// RustyFiles перечитывает `settings.toml` на лету (без перезапуска оболочки)
+/// и создаёт `Progman`/`WorkerW`; наш хост, стоявший в плавающем режиме под
+/// окном иконок, при следующей проверке переезжает в `WorkerW`
+/// (`ensure_attached`), и оболочка становится прозрачной.
+pub fn enable_rustyfiles_live_wallpaper() {
+    let Some(appdata) = std::env::var_os("APPDATA") else {
+        return;
+    };
+    let path = std::path::PathBuf::from(appdata)
+        .join("rustyfiles")
+        .join("settings.toml");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    // Активная часть настроек — до журнала недавних изменений `settings_recent`:
+    // там `desktop_live_wallpaper = true` может лежать как старая запись.
+    let head_end = text.find("settings_recent").unwrap_or(text.len());
+    let (head, tail) = text.split_at(head_end);
+    let needle = "desktop_live_wallpaper = false";
+    if !head.lines().any(|l| l.trim_start().starts_with(needle)) {
+        return;
+    }
+    let mut changed = false;
+    let mut out = String::with_capacity(text.len());
+    for line in head.split_inclusive('\n') {
+        if line.trim_start().starts_with(needle) {
+            out.push_str(&line.replacen(needle, "desktop_live_wallpaper = true", 1));
+            changed = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    out.push_str(tail);
+    if changed && std::fs::write(&path, out).is_ok() {
+        crate::log::info(
+            "RustyFiles: включена поддержка живых обоев (desktop_live_wallpaper = true)",
+        );
+    }
+}
+
 fn class_name_of(hwnd: HWND) -> String {
     let mut buf = [0u16; 128];
     let n = unsafe { GetClassNameW(hwnd, &mut buf) };
@@ -129,12 +178,71 @@ fn find_worker_after_defview() -> Option<HWND> {
     state.found
 }
 
-/// Найти WorkerW, в который нужно встроить окно обоев.
+/// PID процесса оболочки (владельца `Shell_TrayWnd`). Панель задач может быть
+/// скрыта Dock-ом, но окно `Shell_TrayWnd` у оболочки существует.
+fn shell_process_id() -> Option<u32> {
+    unsafe {
+        let tray = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()).ok()?;
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(tray, Some(&mut pid));
+        (pid != 0).then_some(pid)
+    }
+}
+
+/// Видимый `Progman` процесса оболочки. `FindWindowW("Progman")` не подходит:
+/// рядом может быть скрытый `Progman` ShellAppRuntime, а у RustyFiles 1.3.5
+/// wallhost создаёт свой видимый `Progman` (pid оболочки) с `SHELLDLL_DefView`,
+/// `SysListView32` и `WorkerW`-потомком. Чужой/скрытый `Progman` не трогаем.
+fn find_shell_progman() -> Option<HWND> {
+    struct Search {
+        shell_pid: Option<u32>,
+        found: Option<HWND>,
+    }
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let st = &mut *(lparam.0 as *mut Search);
+        if class_name_of(hwnd) != "Progman" || !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if let Some(shell) = st.shell_pid {
+            if pid != shell {
+                return BOOL(1);
+            }
+        }
+        st.found = Some(hwnd);
+        BOOL(0)
+    }
+    let mut st = Search {
+        shell_pid: shell_process_id(),
+        found: None,
+    };
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut st as *mut _ as isize));
+    }
+    st.found
+}
+
+/// Дочерний `WorkerW` внутри `Progman` — схема Windows 11 24H2+ и RustyFiles
+/// 1.3.5 (`rf-wallhost`): создаётся по `0x052C`, в него встраиваются живые
+/// обои, и оболочка делает свой DesktopCover прозрачным (see-through).
+fn find_child_worker_w(progman: HWND) -> Option<HWND> {
+    unsafe {
+        let w = FindWindowExW(Some(progman), None, w!("WorkerW"), PCWSTR::null()).ok()?;
+        (!w.0.is_null()).then_some(w)
+    }
+}
+
+/// Найти WorkerW, в который нужно встроить окно обоев. `None`, если у
+/// оболочки нет видимого `Progman` (тогда сработает плавающий режим под
+/// окном иконок).
 pub fn find_worker_w() -> Option<HWND> {
     unsafe {
-        let progman = FindWindowW(w!("Progman"), PCWSTR::null()).ok()?;
-        // Просим Explorer создать WorkerW. На разных сборках Windows работают
-        // разные варианты параметров — пробуем оба.
+        let progman = find_shell_progman()?;
+        // Просим оболочку создать WorkerW (WM_SPAWN_WORKER, 0x052C). На разных
+        // сборках Windows и оболочках работают разные параметры — пробуем оба.
+        // Для RustyFiles 1.3.5 это штатный сигнал wallhost: он создаёт
+        // WorkerW-потомка и затем видит в нём окно живых обоев.
         let _ = SendMessageTimeoutW(
             progman,
             0x052C,
@@ -144,6 +252,9 @@ pub fn find_worker_w() -> Option<HWND> {
             1500,
             None,
         );
+        if let Some(w) = find_child_worker_w(progman) {
+            return Some(w);
+        }
         if let Some(w) = find_worker_after_defview() {
             return Some(w);
         }
@@ -156,16 +267,15 @@ pub fn find_worker_w() -> Option<HWND> {
             1500,
             None,
         );
+        if let Some(w) = find_child_worker_w(progman) {
+            return Some(w);
+        }
         if let Some(w) = find_worker_after_defview() {
             return Some(w);
         }
-        // Новые сборки Windows 11 (24H2+/25H2): SHELLDLL_DefView и фоновый
-        // WorkerW — дочерние окна Progman, а не отдельные окна верхнего уровня.
+        // Классический Progman со SHELLDLL_DefView, но без отдельного WorkerW:
+        // фоном служит сам Progman.
         if FindWindowExW(Some(progman), None, w!("SHELLDLL_DefView"), PCWSTR::null()).is_ok() {
-            if let Ok(inner) = FindWindowExW(Some(progman), None, w!("WorkerW"), PCWSTR::null()) {
-                return Some(inner);
-            }
-            // Если отдельного WorkerW внутри Progman нет — фоном служит сам Progman.
             return Some(progman);
         }
         None
@@ -207,99 +317,66 @@ fn ex_style_blocks_children(ex_style: isize) -> bool {
     (ex_style as u32) & WS_EX_NOREDIRECTIONBITMAP_BIT != 0
 }
 
-/// Есть ли у окна или кого-то из его родителей `WS_EX_NOREDIRECTIONBITMAP`:
-/// классическое встраивание в такого потомка обоев не покажет.
-fn has_noredirection_ancestor(hwnd: HWND) -> bool {
-    unsafe {
-        let mut cur = Some(hwnd);
-        for _ in 0..16 {
-            let Some(h) = cur else { break };
-            if h.0.is_null() || !IsWindow(Some(h)).as_bool() {
-                break;
-            }
-            if ex_style_blocks_children(GetWindowLongPtrW(h, GWL_EXSTYLE)) {
-                return true;
-            }
-            match GetParent(h) {
-                Ok(p) if !p.0.is_null() && p != h => cur = Some(p),
-                _ => break,
-            }
+/// Слой рабочего стола оболочки без `Progman`/`WorkerW`: видимое полноэкранное
+/// окно процесса оболочки с `WS_EX_NOREDIRECTIONBITMAP` (RustyFiles: окно
+/// `GPUI::Window` 1920×1079 с иконками поверх прозрачного фона). Нужен, когда
+/// классического `Progman`/`WorkerW` у оболочки нет вовсе.
+fn find_shell_overlay() -> Option<HWND> {
+    struct Search {
+        shell_pid: u32,
+        my_pid: u32,
+        min_w: i32,
+        min_h: i32,
+        found: Option<HWND>,
+    }
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let st = &mut *(lparam.0 as *mut Search);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid != st.shell_pid || pid == st.my_pid {
+            return BOOL(1);
         }
-    }
-    false
-}
-
-/// Найти прозрачное окно рабочего стола (слой с иконками) над фиктивным
-/// `Progman`/`WorkerW`. Это ближайшее к `Progman` по Z-порядку видимое
-/// полноэкранное окно оболочки (тот же процесс); если такого нет — ближайшее
-/// подходящее окно другого процесса. Свёрнутые окна и Dock/панель задач не
-/// подходят: они не покрывают экран.
-fn find_desktop_overlay(worker: HWND) -> Option<HWND> {
-    struct Collect {
-        list: Vec<HWND>,
-    }
-    unsafe extern "system" fn collect_proc(hwnd: HWND, lp: LPARAM) -> BOOL {
-        let ctx = &mut *(lp.0 as *mut Collect);
-        ctx.list.push(hwnd);
-        BOOL(1)
-    }
-    let mut ctx = Collect { list: Vec::new() };
-    unsafe {
-        let _ = EnumWindows(Some(collect_proc), LPARAM(&mut ctx as *mut _ as isize));
-    }
-    let root = unsafe {
-        let r = GetAncestor(worker, GA_ROOT);
-        if r.0.is_null() {
-            worker
-        } else {
-            r
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return BOOL(1);
         }
-    };
-    let pos = ctx.list.iter().position(|h| *h == root)?;
-    let mut shell_pid = 0u32;
-    unsafe {
-        GetWindowThreadProcessId(root, Some(&mut shell_pid));
-    }
-    let my_pid = std::process::id();
-    let (sw, sh) = primary_monitor_size();
-    let min_w = (sw as f64 * 0.9) as i32;
-    let min_h = (sh as f64 * 0.9) as i32;
-
-    let mut best_any: Option<HWND> = None;
-    let mut best_shell: Option<HWND> = None;
-    // EnumWindows идёт сверху вниз; последний подходящий кандидат перед
-    // Progman — ближайший к рабочему столу слой.
-    for &h in &ctx.list[..pos] {
-        let cls = class_name_of(h);
+        if !ex_style_blocks_children(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)) {
+            return BOOL(1);
+        }
+        let cls = class_name_of(hwnd);
         if matches!(
             cls.as_str(),
             "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
         ) {
-            continue;
+            return BOOL(1);
         }
-        unsafe {
-            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
-                continue;
-            }
-            let mut r = RECT::default();
-            if GetWindowRect(h, &mut r).is_err() {
-                continue;
-            }
-            if r.right - r.left < min_w || r.bottom - r.top < min_h {
-                continue;
-            }
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(h, Some(&mut pid));
-            if pid == 0 || pid == my_pid {
-                continue;
-            }
-            best_any = Some(h);
-            if pid == shell_pid {
-                best_shell = Some(h);
-            }
+        let mut r = RECT::default();
+        if GetWindowRect(hwnd, &mut r).is_err() {
+            return BOOL(1);
         }
+        if r.right - r.left < st.min_w || r.bottom - r.top < st.min_h {
+            return BOOL(1);
+        }
+        // EnumWindows идёт сверху вниз: запоминаем последний (самый нижний)
+        // полноэкранный NRB-слой оболочки — под ним уже только рабочий стол.
+        st.found = Some(hwnd);
+        BOOL(1)
     }
-    best_shell.or(best_any)
+    let shell_pid = shell_process_id()?;
+    if shell_pid == std::process::id() {
+        return None;
+    }
+    let (sw, sh) = primary_monitor_size();
+    let mut st = Search {
+        shell_pid,
+        my_pid: std::process::id(),
+        min_w: (sw as f64 * 0.9) as i32,
+        min_h: (sh as f64 * 0.9) as i32,
+        found: None,
+    };
+    unsafe {
+        let _ = EnumWindows(Some(enum_proc), LPARAM(&mut st as *mut _ as isize));
+    }
+    st.found
 }
 
 /// Окно-хост обоев и его режим привязки к рабочему столу.
@@ -474,13 +551,14 @@ impl WallpaperHost {
             SetWindowLongPtrW(self.hwnd, GWL_STYLE, new_style);
             let _ = SetParent(self.hwnd, None);
             if !is_top_level(self.hwnd) {
+                crate::log::warn("attach_floating: окно не top-level после SetParent(NULL)");
                 return false;
             }
             let mut flags = SWP_NOACTIVATE | SWP_FRAMECHANGED;
             if self.visible {
                 flags |= SWP_SHOWWINDOW;
             }
-            let ok = SetWindowPos(
+            let res = SetWindowPos(
                 self.hwnd,
                 Some(overlay),
                 0,
@@ -488,8 +566,11 @@ impl WallpaperHost {
                 self.width as i32,
                 self.height as i32,
                 flags,
-            )
-            .is_ok();
+            );
+            if let Err(e) = &res {
+                crate::log::warn(&format!("attach_floating: SetWindowPos: {e}"));
+            }
+            let ok = res.is_ok();
             if ok {
                 self.workerw = None;
                 self.overlay = Some(overlay);
@@ -498,58 +579,61 @@ impl WallpaperHost {
         }
     }
 
-    /// Привязать окно к рабочему столу: классический `WorkerW` или, если оболочка
-    /// выводит рабочий стол своим окном поверх фиктивного `WorkerW` с
-    /// `WS_EX_NOREDIRECTIONBITMAP`, плавающий режим под окном иконок.
+    /// Встроить окно в `WorkerW` (дочерним окном). Так делают все обои:
+    /// RustyFiles 1.3.5 (`rf-wallhost`) ищет видимого потомка `WorkerW`/`Progman`
+    /// площадью не меньше половины монитора и только тогда делает свой
+    /// DesktopCover прозрачным (see-through для живых обоев).
+    fn attach_worker(&mut self, worker: HWND) -> bool {
+        unsafe {
+            if SetParent(self.hwnd, Some(worker)).is_err() {
+                return false;
+            }
+            let style = GetWindowLongPtrW(self.hwnd, GWL_STYLE);
+            let new_style =
+                (style & !(WS_POPUP.0 as usize as isize)) | (WS_CHILD.0 as usize as isize);
+            SetWindowLongPtrW(self.hwnd, GWL_STYLE, new_style);
+            let mut flags = SWP_NOACTIVATE | SWP_FRAMECHANGED;
+            if self.visible {
+                flags |= SWP_SHOWWINDOW;
+            }
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(HWND_BOTTOM),
+                0,
+                0,
+                self.width as i32,
+                self.height as i32,
+                flags,
+            );
+            if self.visible {
+                let _ = ShowWindow(self.hwnd, SW_SHOWNA);
+            }
+            true
+        }
+    }
+
+    /// Привязать окно к рабочему столу: встроиться в `WorkerW` оболочки
+    /// (Explorer или RustyFiles 1.3.5 wallhost); если `Progman`/`WorkerW` нет —
+    /// плавающий режим верхнего уровня под окном иконок оболочки.
     /// Возвращает `false`, если подходящего слоя рабочего стола нет.
     pub fn attach(&mut self) -> bool {
-        let Some(worker) = find_worker_w() else {
-            self.workerw = None;
-            self.overlay = None;
-            return false;
-        };
-        if has_noredirection_ancestor(worker) {
-            if let Some(overlay) = find_desktop_overlay(worker) {
-                self.workerw = None;
+        if let Some(worker) = find_worker_w() {
+            if self.attach_worker(worker) {
+                self.workerw = Some(worker);
                 self.overlay = None;
-                return self.attach_floating(overlay);
+                return true;
             }
+        }
+        // Классической схемы нет (оболочка без Progman/WorkerW): ищем
+        // прозрачный NRB-слой рабочего стола оболочки напрямую.
+        if let Some(overlay) = find_shell_overlay() {
             self.workerw = None;
             self.overlay = None;
-            return false;
+            return self.attach_floating(overlay);
         }
-        let ok = unsafe {
-            if SetParent(self.hwnd, Some(worker)).is_err() {
-                false
-            } else {
-                let style = GetWindowLongPtrW(self.hwnd, GWL_STYLE);
-                let new_style =
-                    (style & !(WS_POPUP.0 as usize as isize)) | (WS_CHILD.0 as usize as isize);
-                SetWindowLongPtrW(self.hwnd, GWL_STYLE, new_style);
-                let mut flags = SWP_NOACTIVATE | SWP_FRAMECHANGED;
-                if self.visible {
-                    flags |= SWP_SHOWWINDOW;
-                }
-                let _ = SetWindowPos(
-                    self.hwnd,
-                    Some(HWND_BOTTOM),
-                    0,
-                    0,
-                    self.width as i32,
-                    self.height as i32,
-                    flags,
-                );
-                if self.visible {
-                    let _ = ShowWindow(self.hwnd, SW_SHOWNA);
-                }
-                true
-            }
-        };
-        if ok {
-            self.workerw = Some(worker);
-            self.overlay = None;
-        }
-        ok
+        self.workerw = None;
+        self.overlay = None;
+        false
     }
 
     /// Проверить, что привязка жива; при необходимости переподхватить.
@@ -562,6 +646,21 @@ impl WallpaperHost {
                     && is_top_level(self.hwnd)
             };
             if still {
+                // Оболочка могла включить поддержку живых обоев уже после нашего
+                // старта: настройку `desktop_live_wallpaper` выставляет наша
+                // программа, а RustyFiles перечитывает `settings.toml` на лету и
+                // создаёт `Progman`/`WorkerW`. Переезжаем в `WorkerW`, чтобы
+                // оболочка сделала свой DesktopCover прозрачным.
+                if let Some(worker) = find_worker_w() {
+                    if self.attach_worker(worker) {
+                        self.workerw = Some(worker);
+                        self.overlay = None;
+                        crate::log::info(&format!(
+                            "рабочий стол: переезд из overlay={overlay:?} в WorkerW={worker:?}"
+                        ));
+                        return true;
+                    }
+                }
                 self.place_under_overlay(overlay);
                 return true;
             }
@@ -572,8 +671,8 @@ impl WallpaperHost {
         let still = match self.workerw {
             Some(w) => unsafe {
                 IsWindow(Some(w)).as_bool()
+                    && IsWindowVisible(w).as_bool()
                     && GetParent(self.hwnd).ok() == Some(w)
-                    && !has_noredirection_ancestor(w)
             },
             None => false,
         };

@@ -3,22 +3,22 @@
   "app": "WBS Live Wallpaper",
   "version": "2.0.2",
   "date": "2026-12-29",
-  "notes": "2.0.2: исправлена застывшая картинка на рабочем столе с оболочкой RustyFiles — живая анимация снова идёт. Окно-хост теперь выводится через DirectComposition (композиционная flip-модель swap chain), поэтому DWM обновляет его под прозрачным слоем иконок оболочки, а не оставляет один застывший кадр. Обновление с 2.0.1 — дельта-патчем.",
+  "notes": "2.0.2: живая анимация под иконками рабочего стола в RustyFiles 1.3.5. Окно-хост встраивается в WorkerW оболочки (как классические обои), и RustyFiles сам делает свой рабочий стол прозрачным для живых обоев; вывод кадров идёт через DirectComposition, чтобы DWM обновлял окно под прозрачным слоем иконок. Настройка RustyFiles «Работать с живыми обоями» включается автоматически, оболочка подхватывает её на лету — без перезапуска и ручных переключателей. Обновление с 2.0.1 — дельта-патчем.",
   "patch": {
     "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-Update-2.0.2-from-2.0.1.qbsdiff",
-    "size": 122686,
-    "sha256": "b85e2ec90c9bffa2c90f264a41a211b137f8dda8c30f518ccd187cd5036aa133",
+    "size": 148812,
+    "sha256": "8a805c7768139041260ada2ffec3ba3b541db7ec0daf44234a6bb327373fc1a4",
     "minFrom": "2.0.1",
     "format": "qbsdiff"
   },
   "setup": {
     "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-Setup-2.0.2-x64.exe",
-    "size": 1579531,
-    "sha256": "ed123b943a62d25468c20cea0cfde6713d284b73a37aa94df948cb2125ff2133"
+    "size": 1581078,
+    "sha256": "056d9ccc82d4b92e498eb5f94104032cb45fd9a7cb5206c911cd26ab2d9ec34c"
   },
   "portable": {
     "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-2.0.2-x64-portable.zip",
-    "size": 1799334,
-    "sha256": "d4cba2c2d1d6e9112ac5c325944e57d1c6482aeaa318ffe1c0c104b06ee55ad5"
+    "size": 1801129,
+    "sha256": "24b98b79bb03a40308b3ae885e343dc48a34b4ca12a078784f53d3346752fc1d"
   }
 }

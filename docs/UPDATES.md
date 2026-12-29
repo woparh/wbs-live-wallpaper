@@ -44,20 +44,20 @@ https://raw.githubusercontent.com/woparh/wbs-live-wallpaper/main/updates/wallpap
   "notes": "Короткое описание изменений для пользователя.",
   "patch": {
     "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-Update-2.0.2-from-2.0.1.qbsdiff",
-    "size": 122686,
-    "sha256": "b85e2ec90c9bffa2c90f264a41a211b137f8dda8c30f518ccd187cd5036aa133",
+    "size": 148812,
+    "sha256": "8a805c7768139041260ada2ffec3ba3b541db7ec0daf44234a6bb327373fc1a4",
     "minFrom": "2.0.1",
     "format": "qbsdiff"
   },
   "setup": {
     "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-Setup-2.0.2-x64.exe",
-    "size": 1579531,
-    "sha256": "ed123b943a62d25468c20cea0cfde6713d284b73a37aa94df948cb2125ff2133"
+    "size": 1581078,
+    "sha256": "056d9ccc82d4b92e498eb5f94104032cb45fd9a7cb5206c911cd26ab2d9ec34c"
   },
   "portable": {
     "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.2/WBS-Live-Wallpaper-2.0.2-x64-portable.zip",
-    "size": 1799334,
-    "sha256": "d4cba2c2d1d6e9112ac5c325944e57d1c6482aeaa318ffe1c0c104b06ee55ad5"
+    "size": 1801129,
+    "sha256": "24b98b79bb03a40308b3ae885e343dc48a34b4ca12a078784f53d3346752fc1d"
   }
 }
 ```
@@ -100,7 +100,7 @@ https://raw.githubusercontent.com/woparh/wbs-live-wallpaper/main/updates/wallpap
    работает без прав администратора в любой сборке (release или debug):
    ```powershell
    target\debug\wbs-patch.exe `
-     dist\prev\wbs-live-wallpaper.exe `
+     dist\prev\wbs-live-wallpaper-2.0.1.exe `
      target\release\wbs-live-wallpaper.exe `
      dist\WBS-Live-Wallpaper-Update-2.0.2-from-2.0.1.qbsdiff
    ```

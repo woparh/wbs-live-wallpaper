@@ -603,6 +603,7 @@ fn render_thread(shared: &RenderShared, rx: &Receiver<RenderCommand>) -> Result<
         return Err(e);
     }
 
+    host::enable_rustyfiles_live_wallpaper();
     let mut host = WallpaperHost::create().map_err(|e| format!("Окно обоев: {e}"))?;
     crate::log::info(&format!(
         "host создан: {}x{}, WorkerW={:?}, overlay={:?}, attached={}",
