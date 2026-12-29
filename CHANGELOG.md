@@ -29,7 +29,13 @@
 - `build.rs`: всегда `tauri_build::try_build` с манифестом `assets/app.manifest` (`asInvoker`, PerMonitorV2, longPathAware, Common-Controls v6) — и release, и debug; иконка `assets/icon.ico` (1 группа RT_GROUP_ICON), версия 2.0.0 из `Cargo.toml`.
 - Артефакты 2.0.0: release exe 4 249 088 `/0cb132ac9a49af6ac61412e43faca130b305ad4960c2f025033cccae78b4cd74` (asInvoker, без requireAdministrator); setup 1 577 881 `/4d5ad65d…0157`, portable 1 796 793 `/9abb6ae5…6406`, патч 1.0.0→2.0.0 1 438 933 `/0fceb0fd…8469` (round-trip «совпал побайтово»); `updates/wallpaper.json` и `dist/SHA256SUMS.txt` сверены, `shipping_manifest_is_valid` ok.
 - Тесты: `cargo test --offline` — 60 passed, 0 failed (удалён тест `is_elevated_does_not_panic` вместе с `elevation.rs`); `cargo clippy --offline --all-targets -- -D warnings` — чисто.
-- Release-exe проверен живым запуском без повышения (`TokenElevation=0`): окно-хост `WBSLiveWallpaperRenderHost` встроен в `WorkerW` (1920×1080, visible), лог `WorkerW: attached=true`, видео открыто с GPU-декодированием, `backbuffer` 1920×1080 не чёрный (средняя яркость 85.28 из 255, 14399 из 14400 ненулевых пикселей); выход `--exit` штатный. Публикация 2.0.0 не выполнялась.
+- Release-exe проверен живым запуском без повышения (`TokenElevation=0`): окно-хост `WBSLiveWallpaperRenderHost` встроен в `WorkerW` (1920×1080, visible), лог `WorkerW: attached=true`, видео открыто с GPU-декодированием, `backbuffer` 1920×1080 не чёрный (средняя яркость 85.28 из 255, 14399 из 14400 ненулевых пикселей); выход `--exit` штатный.
+
+### Публикация и обновление (2026-12-29)
+- Опубликовано по согласию Андрея: коммит `3b9aeec`, тег и GitHub Release `v2.0.0` (setup, portable, патч, `SHA256SUMS.txt`). Анонимное скачивание всех трёх файлов совпало по размеру и SHA-256 с `updates/wallpaper.json`; `releases/latest` → `v2.0.0`.
+- Установленная 1.0.0 обновлена штатно: «О программе» → «Проверить обновления» → «Обновить до 2.0.0 · патч 1405 КБ» → «SHA-256 совпал» → «Установить и перезапустить». Манифест через raw-CDN (`Cache-Control: max-age=300`) в первые минуты после публикации ещё отдавался старый — 1.0.0 увидела 2.0.0 после обновления кэша (~через 4 минуты).
+- После патч-обновления установленный exe стал `0cb132ac…cd74` и перезапустился с `--minimized`; метаданные установки оставались от 1.0.0, поэтому поверх выполнен тихий `/S` установщика 2.0.0: `DisplayVersion=2.0.0`, новый `Uninstall.exe` (192 009 б), exe без изменений.
+- Живая проверка установленной 2.0.0: `TokenElevation=0`, хост `WBSLiveWallpaperRenderHost` 1920×1080 в `WorkerW` (parent 0x100232, root `Progman`, visible), лог `WorkerW: attached=true` и GPU-декодирование, дамп backbuffer 1920×1080: средняя яркость 85.28, СКО 68.04, 14399 из 14400 ненулевых; окно 2.0.0 открывается по `--show`, скрыто в трей, запись `HKCU\...\Run` указывает на установленный exe с `--minimized`.
 
 ## 1.1.0 — 2026-12-29
 
