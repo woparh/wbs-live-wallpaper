@@ -1,24 +1,24 @@
 {
   "schema": 1,
   "app": "WBS Live Wallpaper",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "date": "2026-12-29",
-  "notes": "2.0.0: полностью переписан интерфейс на Tauri 2 + WebView2 (HTML/CSS/JS) по WBS Kit 1.5.11: разделы «Обои», «Плейлисты», «Настройки», «О программе», светлая и тёмная темы, 7 акцентных палитр, стекло WBSGlass с живыми параметрами, анимация сборочного логотипа, шрифт ANS. Rust-движок сохранён: D3D11/Media Foundation, WorkerW, библиотека с поиском, сортировкой и избранным, плейлисты с интервалом и перемешиванием, 4 раскладки, скорость, лимит FPS, эффекты кадра, автопаузы, горячие клавиши, экспорт и импорт настроек, дельта-обновления. Программа работает с обычными правами пользователя (без UAC), автозапуск — запись в HKCU\\Run. Исправлены: автозапуск теперь переключается в настройках, импорт настроек не меняет системный автозапуск без изменения значения, контраст активной опции списков и заголовка статуса обновления в светлой теме, --show при «Запускать свёрнутым». Обновление с 1.0.0 — дельта-патчем.",
+  "notes": "2.0.1: исправлено отображение обоев на рабочем столе с оболочкой RustyFiles. Оболочка рисует рабочий стол своим прозрачным окном поверх Progman/WorkerW с WS_EX_NOREDIRECTIONBITMAP, поэтому встроенный в WorkerW хост не выводился на экран. Теперь окно-хост остаётся окном верхнего уровня и ставится в Z-порядке сразу под окном рабочего стола оболочки; классический WorkerW (explorer.exe) работает как раньше. Автопауза больше не принимает окно рабочего стола оболочки за полноэкранное приложение, тексты интерфейса про «привязку к WorkerW» заменены на нейтральные. Окно программы при запуске с --minimized не показывается. Обновление с 2.0.0 — дельта-патчем.",
   "patch": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.0/WBS-Live-Wallpaper-Update-2.0.0-from-1.0.0.qbsdiff",
-    "size": 1438933,
-    "sha256": "0fceb0fdf4e1067a15cdb9f1d19b3413a4764f7aadba191b5ea5afc6cb558469",
-    "minFrom": "1.0.0",
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.1/WBS-Live-Wallpaper-Update-2.0.1-from-2.0.0.qbsdiff",
+    "size": 104490,
+    "sha256": "5084808be1ea16209d4f21d8529214094cbb275794cb252739fca266d39a0eed",
+    "minFrom": "2.0.0",
     "format": "qbsdiff"
   },
   "setup": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.0/WBS-Live-Wallpaper-Setup-2.0.0-x64.exe",
-    "size": 1577881,
-    "sha256": "4d5ad65d5ba4be037a26fb58265d5c1becc18edd79c11d251c9a410707f80157"
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.1/WBS-Live-Wallpaper-Setup-2.0.1-x64.exe",
+    "size": 1579980,
+    "sha256": "0e034cb4e9fb4f7c410ff4b40f37edc3807f1f0222a0a1d4bdeacf8749d3e688"
   },
   "portable": {
-    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.0/WBS-Live-Wallpaper-2.0.0-x64-portable.zip",
-    "size": 1796793,
-    "sha256": "9abb6ae59471df7f0fd86d0792c7cfeb564f0f413aca8470554acd2645b16406"
+    "url": "https://github.com/woparh/wbs-live-wallpaper/releases/download/v2.0.1/WBS-Live-Wallpaper-2.0.1-x64-portable.zip",
+    "size": 1798347,
+    "sha256": "64eb54c3bd0bdeea1c3c50c74e5231b0c30371e79a860c37b599c16ef6c0ce14"
   }
 }

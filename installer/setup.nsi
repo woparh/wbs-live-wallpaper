@@ -9,7 +9,7 @@ Unicode True
 !include "FileFunc.nsh"
 
 !ifndef VERSION
-  !define VERSION "1.1.0"
+  !define VERSION "2.0.1"
 !endif
 !ifndef SOURCE_EXE
   !define SOURCE_EXE "..\target\release\wbs-live-wallpaper.exe"

@@ -1,5 +1,22 @@
 # Изменения
 
+## 2.0.1 — 2026-12-29
+
+Исправление невидимых обоев на рабочем столе с оболочкой RustyFiles (и подобными). Причина: `Progman` оболочки имеет `WS_EX_NOREDIRECTIONBITMAP` — дочерние окна такого окна DWM на экран не выводит, а прозрачный слой с иконками рисуется отдельным окном верхнего уровня поверх. Проверка 2.0.0 ограничивалась дампом backbuffer и `IsWindowVisible`, поэтому не замечала, что на реальном экране обоев нет.
+
+### Исправления
+- **Обои не видны в RustyFiles**: если у найденного `WorkerW` или его предка есть `WS_EX_NOREDIRECTIONBITMAP` (`ex_style_blocks_children`, `has_noredirection_ancestor`), хост не встраивается в `WorkerW`. Он остаётся окном верхнего уровня (`WS_POPUP`, `WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`, без `WS_CHILD`) и ставится в Z-порядке сразу под видимым полноэкранным окном рабочего стола оболочки (`find_desktop_overlay`, `attach_floating`, `place_under_overlay`). Классический `WorkerW` (`explorer.exe`) работает по-прежнему.
+- **Переподхват и размер**: `ensure_attached` проверяет живое, видимое, не свёрнутое окно оболочки и отсутствие `WS_EX_NOREDIRECTIONBITMAP` у `WorkerW`; `force_attach` и `sync_monitor_size` учитывают плавающий режим. Лог: `host создан: … WorkerW=…, overlay=…, attached=…`, `рабочий стол: attached=…, WorkerW=…, overlay=…`; сообщение об ошибке — про слой рабочего стола оболочки.
+- **Автопауза**: `foreground_fullscreen(host, overlay)` игнорирует окно рабочего стола оболочки (GPUI 1920×1079 подходил под критерий полноэкранного).
+- **Тексты UI**: «Движок: Рабочий стол · привязан» вместо «WorkerW · привязан» (`ui/app.js`); на «О программе» — «слой обоев под иконками в классическом Windows и в оболочке RustyFiles» и «Рабочий стол: классический Windows и RustyFiles» (`ui/about.js`). README RU/EN и `docs/UPDATES.md` обновлены.
+- **Окно при `--minimized`**: `Tauri Window` скрыто (`visible=False`), окно не всплывает.
+
+### Сборка и проверки
+- Артефакты 2.0.1: release exe 4 251 648 `/74bbc2440a08ea374b01c0c657935602cc0259301dfc3dd7518603ed46761ccb`; setup 1 579 980 `/0e034cb4e9fb4f7c410ff4b40f37edc3807f1f0222a0a1d4bdeacf8749d3e688`; portable 1 798 347 `/64eb54c3bd0bdeea1c3c50c74e5231b0c30371e79a860c37b599c16ef6c0ce14`; патч 2.0.0→2.0.1 104 490 `/5084808be1ea16209d4f21d8529214094cbb275794cb252739fca266d39a0eed` (round-trip «восстановленный exe совпал побайтово»); `updates/wallpaper.json` (`minFrom: "2.0.0"`) и `dist/SHA256SUMS.txt` сверены.
+- Тесты: `cargo test --offline` — 61 passed, 0 failed (новый `noredirection_bit_blocks_child_visibility`); `cargo clippy --offline --all-targets -- -D warnings` — чисто; `cargo fmt` — чисто.
+- Живой эксперимент до правок (тестовый профиль, установленная 2.0.0): `SetParent(host, NULL)` + `SetWindowPos(host, overlay 0x20190)` → снимок реального экрана `desktop-float2.png` показал новогодние обои под иконками (центр RGB 79,107,186; угол 26,30,67); через ~2 с приложение возвращало окно в `WorkerW` и обои исчезали.
+- Release 2.0.1 на тестовом профиле (`--minimized`): лог `=== WBS Live Wallpaper 2.0.1 ===`, `host создан: 1920x1080, WorkerW=None, overlay=Some(HWND(0x20190)), attached=true`; хост `WBSLiveWallpaperRenderHost` `0x48C071E` — top-level (`parent=0x0`), `visible=True`, 1920×1080, style `0x94000000`, ex `0x08000080`, в Z-порядке над `Progman 0x201CA` и сразу под `GPUI::Window 0x20190` (между ними только невидимые IME); `Tauri Window` `visible=False`; PrintWindow хоста 1920×1080 — meanLuma 89.03, центр RGB 78,107,189; выход `--exit` штатный.
+
 ## 2.0.0 — 2026-12-29
 
 Новый интерфейс: оболочка переписана на Tauri 2.13.1 + WebView2 (vanilla HTML/CSS/JS) с настоящими `theme.css` / `wbsglass.css` / `hub.css` и `ANS-Regular` из WBS Kit 1.5.11. Rust-движок обоев (D3D11 / Media Foundation / WorkerW) сохранён.

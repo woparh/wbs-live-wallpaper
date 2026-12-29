@@ -1,6 +1,13 @@
 //! Окно-хост обоев: встраивание в `WorkerW` за иконки рабочего стола,
-//! размер основного монитора, переподхват после перезапуска Explorer и
+//! размер основного монитора, переподхват после перезапуска оболочки и
 //! определение полноэкранного окна на переднем плане.
+//!
+//! Не все оболочки Windows рисуют рабочий стол через `WorkerW`. Например,
+//! RustyFiles (замена оболочки) держит фиктивный `Progman` с
+//! `WS_EX_NOREDIRECTIONBITMAP` — дочерние окна такого окна DWM не выводит, —
+//! а прозрачный слой с иконками рисует собственным окном верхнего уровня над
+//! ним. Для таких оболочек хост остаётся обычным окном верхнего уровня и
+//! ставится в Z-порядке сразу под окном рабочего стола (иконок).
 
 use std::mem::size_of;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -182,10 +189,124 @@ fn primary_monitor_size() -> (u32, u32) {
     }
 }
 
-/// Окно-хост обоев и его текущий родитель WorkerW.
+/// `WS_EX_NOREDIRECTIONBITMAP`: у окна нет поверхности перенаправления DWM.
+/// Дочерние окна внутри такого окна (и его потомков) на экран не выводятся.
+const WS_EX_NOREDIRECTIONBITMAP_BIT: u32 = 0x0020_0000;
+
+/// Окно верхнего уровня (без родителя). `GetParent` в windows-rs возвращает
+/// `Err` для NULL, поэтому отсутствие родителя — это `Err` или `Ok(NULL)`.
+fn is_top_level(hwnd: HWND) -> bool {
+    match unsafe { GetParent(hwnd) } {
+        Ok(p) => p.0.is_null(),
+        Err(_) => true,
+    }
+}
+
+/// Блокирует ли расширенный стиль окна вывод его дочерних окон на экран.
+fn ex_style_blocks_children(ex_style: isize) -> bool {
+    (ex_style as u32) & WS_EX_NOREDIRECTIONBITMAP_BIT != 0
+}
+
+/// Есть ли у окна или кого-то из его родителей `WS_EX_NOREDIRECTIONBITMAP`:
+/// классическое встраивание в такого потомка обоев не покажет.
+fn has_noredirection_ancestor(hwnd: HWND) -> bool {
+    unsafe {
+        let mut cur = Some(hwnd);
+        for _ in 0..16 {
+            let Some(h) = cur else { break };
+            if h.0.is_null() || !IsWindow(Some(h)).as_bool() {
+                break;
+            }
+            if ex_style_blocks_children(GetWindowLongPtrW(h, GWL_EXSTYLE)) {
+                return true;
+            }
+            match GetParent(h) {
+                Ok(p) if !p.0.is_null() && p != h => cur = Some(p),
+                _ => break,
+            }
+        }
+    }
+    false
+}
+
+/// Найти прозрачное окно рабочего стола (слой с иконками) над фиктивным
+/// `Progman`/`WorkerW`. Это ближайшее к `Progman` по Z-порядку видимое
+/// полноэкранное окно оболочки (тот же процесс); если такого нет — ближайшее
+/// подходящее окно другого процесса. Свёрнутые окна и Dock/панель задач не
+/// подходят: они не покрывают экран.
+fn find_desktop_overlay(worker: HWND) -> Option<HWND> {
+    struct Collect {
+        list: Vec<HWND>,
+    }
+    unsafe extern "system" fn collect_proc(hwnd: HWND, lp: LPARAM) -> BOOL {
+        let ctx = &mut *(lp.0 as *mut Collect);
+        ctx.list.push(hwnd);
+        BOOL(1)
+    }
+    let mut ctx = Collect { list: Vec::new() };
+    unsafe {
+        let _ = EnumWindows(Some(collect_proc), LPARAM(&mut ctx as *mut _ as isize));
+    }
+    let root = unsafe {
+        let r = GetAncestor(worker, GA_ROOT);
+        if r.0.is_null() {
+            worker
+        } else {
+            r
+        }
+    };
+    let pos = ctx.list.iter().position(|h| *h == root)?;
+    let mut shell_pid = 0u32;
+    unsafe {
+        GetWindowThreadProcessId(root, Some(&mut shell_pid));
+    }
+    let my_pid = std::process::id();
+    let (sw, sh) = primary_monitor_size();
+    let min_w = (sw as f64 * 0.9) as i32;
+    let min_h = (sh as f64 * 0.9) as i32;
+
+    let mut best_any: Option<HWND> = None;
+    let mut best_shell: Option<HWND> = None;
+    // EnumWindows идёт сверху вниз; последний подходящий кандидат перед
+    // Progman — ближайший к рабочему столу слой.
+    for &h in &ctx.list[..pos] {
+        let cls = class_name_of(h);
+        if matches!(
+            cls.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        ) {
+            continue;
+        }
+        unsafe {
+            if !IsWindowVisible(h).as_bool() || IsIconic(h).as_bool() {
+                continue;
+            }
+            let mut r = RECT::default();
+            if GetWindowRect(h, &mut r).is_err() {
+                continue;
+            }
+            if r.right - r.left < min_w || r.bottom - r.top < min_h {
+                continue;
+            }
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(h, Some(&mut pid));
+            if pid == 0 || pid == my_pid {
+                continue;
+            }
+            best_any = Some(h);
+            if pid == shell_pid {
+                best_shell = Some(h);
+            }
+        }
+    }
+    best_shell.or(best_any)
+}
+
+/// Окно-хост обоев и его режим привязки к рабочему столу.
 pub struct WallpaperHost {
     pub hwnd: HWND,
     workerw: Option<HWND>,
+    overlay: Option<HWND>,
     pub width: u32,
     pub height: u32,
     visible: bool,
@@ -264,6 +385,7 @@ impl WallpaperHost {
         let mut host = Self {
             hwnd,
             workerw: None,
+            overlay: None,
             width: sw,
             height: sh,
             visible: false,
@@ -276,17 +398,32 @@ impl WallpaperHost {
         self.workerw
     }
 
+    /// Окно рабочего стола оболочки, под которым стоит хост (плавающий режим).
+    pub fn overlay_handle(&self) -> Option<HWND> {
+        self.overlay
+    }
+
+    /// Привязано ли окно к рабочему столу (классический `WorkerW` или
+    /// плавающий режим под окном иконок).
+    pub fn is_attached(&self) -> bool {
+        self.workerw.is_some() || self.overlay.is_some()
+    }
+
     pub fn is_visible(&self) -> bool {
         self.visible
     }
 
-    /// Показать окно обоев (только если оно уже встроено в WorkerW).
+    /// Показать окно обоев (если оно уже привязано к рабочему столу).
     pub fn show(&mut self) {
         self.visible = true;
-        if self.workerw.is_some() {
-            unsafe {
-                let _ = ShowWindow(self.hwnd, SW_SHOWNA);
-            }
+        if !self.is_attached() {
+            return;
+        }
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_SHOWNA);
+        }
+        if let Some(overlay) = self.overlay {
+            self.place_under_overlay(overlay);
         }
     }
 
@@ -298,12 +435,89 @@ impl WallpaperHost {
         }
     }
 
-    /// Встроить окно в найденный WorkerW. Возвращает `false`, если WorkerW не найден.
+    /// Поставить окно верхнего уровня в Z-порядке сразу под окном рабочего стола
+    /// (между ними допустимы только невидимые окна вроде IME).
+    fn place_under_overlay(&self, overlay: HWND) {
+        unsafe {
+            let mut below = GetWindow(overlay, GW_HWNDNEXT).unwrap_or_default();
+            for _ in 0..256 {
+                if below.0.is_null() {
+                    break;
+                }
+                if below == self.hwnd {
+                    return; // уже стоим сразу под слоем иконок
+                }
+                if IsWindowVisible(below).as_bool() {
+                    break; // между нами видимое окно — переставляем
+                }
+                below = GetWindow(below, GW_HWNDNEXT).unwrap_or_default();
+            }
+            let mut flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE;
+            if self.visible {
+                flags |= SWP_SHOWWINDOW;
+            }
+            let _ = SetWindowPos(self.hwnd, Some(overlay), 0, 0, 0, 0, flags);
+        }
+    }
+
+    /// Плавающий режим: окно верхнего уровня под прозрачным окном рабочего стола
+    /// оболочки (RustyFiles и подобные). Возвращает `false`, если окно не удалось
+    /// отцепить от `WorkerW` или поставить под слой иконок.
+    fn attach_floating(&mut self, overlay: HWND) -> bool {
+        unsafe {
+            // Сначала отцепляем стиль дочернего окна, затем родителя — так
+            // делает и Windows при смене типа окна; обратный порядок может
+            // оставить окно в неконсистентном состоянии.
+            let style = GetWindowLongPtrW(self.hwnd, GWL_STYLE);
+            let new_style =
+                (style & !(WS_CHILD.0 as usize as isize)) | (WS_POPUP.0 as usize as isize);
+            SetWindowLongPtrW(self.hwnd, GWL_STYLE, new_style);
+            let _ = SetParent(self.hwnd, None);
+            if !is_top_level(self.hwnd) {
+                return false;
+            }
+            let mut flags = SWP_NOACTIVATE | SWP_FRAMECHANGED;
+            if self.visible {
+                flags |= SWP_SHOWWINDOW;
+            }
+            let ok = SetWindowPos(
+                self.hwnd,
+                Some(overlay),
+                0,
+                0,
+                self.width as i32,
+                self.height as i32,
+                flags,
+            )
+            .is_ok();
+            if ok {
+                self.workerw = None;
+                self.overlay = Some(overlay);
+            }
+            ok
+        }
+    }
+
+    /// Привязать окно к рабочему столу: классический `WorkerW` или, если оболочка
+    /// выводит рабочий стол своим окном поверх фиктивного `WorkerW` с
+    /// `WS_EX_NOREDIRECTIONBITMAP`, плавающий режим под окном иконок.
+    /// Возвращает `false`, если подходящего слоя рабочего стола нет.
     pub fn attach(&mut self) -> bool {
         let Some(worker) = find_worker_w() else {
             self.workerw = None;
+            self.overlay = None;
             return false;
         };
+        if has_noredirection_ancestor(worker) {
+            if let Some(overlay) = find_desktop_overlay(worker) {
+                self.workerw = None;
+                self.overlay = None;
+                return self.attach_floating(overlay);
+            }
+            self.workerw = None;
+            self.overlay = None;
+            return false;
+        }
         let ok = unsafe {
             if SetParent(self.hwnd, Some(worker)).is_err() {
                 false
@@ -333,15 +547,33 @@ impl WallpaperHost {
         };
         if ok {
             self.workerw = Some(worker);
+            self.overlay = None;
         }
         ok
     }
 
-    /// Проверить, что окно всё ещё внутри живого WorkerW; при необходимости переподхватить.
+    /// Проверить, что привязка жива; при необходимости переподхватить.
     pub fn ensure_attached(&mut self) -> bool {
+        if let Some(overlay) = self.overlay {
+            let still = unsafe {
+                IsWindow(Some(overlay)).as_bool()
+                    && IsWindowVisible(overlay).as_bool()
+                    && !IsIconic(overlay).as_bool()
+                    && is_top_level(self.hwnd)
+            };
+            if still {
+                self.place_under_overlay(overlay);
+                return true;
+            }
+            self.overlay = None;
+            self.workerw = None;
+            return self.attach();
+        }
         let still = match self.workerw {
             Some(w) => unsafe {
-                IsWindow(Some(w)).as_bool() && GetParent(self.hwnd).ok() == Some(w)
+                IsWindow(Some(w)).as_bool()
+                    && GetParent(self.hwnd).ok() == Some(w)
+                    && !has_noredirection_ancestor(w)
             },
             None => false,
         };
@@ -352,24 +584,41 @@ impl WallpaperHost {
         }
     }
 
-    /// Принудительно перепривязать окно к актуальному WorkerW и показать его
-    /// (даже если родитель не менялся). Возвращает `false`, если WorkerW
-    /// текущей оболочки не найден.
+    /// Принудительно перепривязать окно к рабочему столу и показать его (даже
+    /// если привязка не менялась). Возвращает `false`, если подходящего слоя
+    /// рабочего стола нет.
     pub fn force_attach(&mut self) -> bool {
         self.workerw = None;
+        self.overlay = None;
         let ok = self.attach();
         if ok {
-            unsafe {
-                let _ = SetWindowPos(
-                    self.hwnd,
-                    Some(HWND_BOTTOM),
-                    0,
-                    0,
-                    self.width as i32,
-                    self.height as i32,
-                    SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
-                );
-                let _ = ShowWindow(self.hwnd, SW_SHOWNA);
+            self.visible = true;
+            if let Some(overlay) = self.overlay {
+                unsafe {
+                    let _ = SetWindowPos(
+                        self.hwnd,
+                        Some(overlay),
+                        0,
+                        0,
+                        self.width as i32,
+                        self.height as i32,
+                        SWP_NOACTIVATE | SWP_SHOWWINDOW,
+                    );
+                    let _ = ShowWindow(self.hwnd, SW_SHOWNA);
+                }
+            } else {
+                unsafe {
+                    let _ = SetWindowPos(
+                        self.hwnd,
+                        Some(HWND_BOTTOM),
+                        0,
+                        0,
+                        self.width as i32,
+                        self.height as i32,
+                        SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                    );
+                    let _ = ShowWindow(self.hwnd, SW_SHOWNA);
+                }
             }
         }
         ok
@@ -383,11 +632,12 @@ impl WallpaperHost {
         }
         self.width = w;
         self.height = h;
-        if self.workerw.is_some() && self.visible {
+        if self.is_attached() && self.visible {
             unsafe {
+                let after = self.overlay.unwrap_or(HWND_BOTTOM);
                 let _ = SetWindowPos(
                     self.hwnd,
-                    Some(HWND_BOTTOM),
+                    Some(after),
                     0,
                     0,
                     w as i32,
@@ -401,11 +651,12 @@ impl WallpaperHost {
 }
 
 /// Если на переднем плане полноэкранное приложение (не оболочка и не наши обои),
-/// вернуть его окно. Используется для автоматической паузы.
-pub fn foreground_fullscreen(host: HWND) -> Option<HWND> {
+/// вернуть его окно. Используется для автоматической паузы. `overlay` — окно
+/// рабочего стола оболочки в плавающем режиме (само по себе оно не приложение).
+pub fn foreground_fullscreen(host: HWND, overlay: Option<HWND>) -> Option<HWND> {
     unsafe {
         let fg = GetForegroundWindow();
-        if fg.0.is_null() || fg == host {
+        if fg.0.is_null() || fg == host || overlay == Some(fg) {
             return None;
         }
         let class = class_name_of(fg);
@@ -476,6 +727,16 @@ mod tests {
             right: r,
             bottom: b,
         }
+    }
+
+    #[test]
+    fn noredirection_bit_blocks_child_visibility() {
+        // Реальный Progman оболочки RustyFiles: WS_EX_NOREDIRECTIONBITMAP стоит,
+        // дочерний WorkerW/хост через него на экран не выводится.
+        assert!(ex_style_blocks_children(0x0820_0080u32 as isize));
+        // Классический Progman/WorkerW explorer.exe — бита нет.
+        assert!(!ex_style_blocks_children(0x0800_0080u32 as isize));
+        assert!(!ex_style_blocks_children(0));
     }
 
     #[test]

@@ -2,11 +2,11 @@
 
 [Русский](README.md) · **English**
 
-**Live video and photo wallpapers behind your desktop icons — lightweight, in the WBS style, no Lively.** The wallpaper engine is native Rust (Direct3D 11 + Media Foundation + `WorkerW`); the interface is Tauri 2 + WebView2 built on the real WBS Kit and WBSGlass stylesheets.
+**Live video and photo wallpapers behind your desktop icons — lightweight, in the WBS style, no Lively.** The wallpaper engine is native Rust (Direct3D 11 + Media Foundation, a wallpaper layer behind desktop icons on classic Windows and the RustyFiles shell); the interface is Tauri 2 + WebView2 built on the real WBS Kit and WBSGlass stylesheets.
 
-A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **2.0.0** · Windows 10/11 x64
+A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **2.0.1** · Windows 10/11 x64
 
-[![Release](https://img.shields.io/badge/release-2.0.0-7c5cff?style=for-the-badge&logo=windows)](https://github.com/woparh/wbs-live-wallpaper/releases/latest)
+[![Release](https://img.shields.io/badge/release-2.0.1-7c5cff?style=for-the-badge&logo=windows)](https://github.com/woparh/wbs-live-wallpaper/releases/latest)
 [![Rust](https://img.shields.io/badge/Rust-Direct3D%2011%20%C2%B7%20Media%20Foundation-22d3ee?style=for-the-badge&logo=rust)](#how-it-works)
 [![License](https://img.shields.io/badge/license-free%20for%20everyone-ffb020?style=for-the-badge)](#license)
 
@@ -36,7 +36,7 @@ A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **2.0.0**
 
 ### Live video and photos behind desktop icons
 
-- Video and photos play **behind your desktop icons** — a host window is embedded into the `WorkerW` layer, so the desktop and its icons stay fully usable. No Lively, no wallpaper hacks.
+- Video and photos play **behind your desktop icons** — the host window sits right behind the icons — embedded into the `WorkerW` layer on classic Windows, or placed as a top-level window right under the shell's transparent icon layer in RustyFiles — so the desktop and its icons stay fully usable. No Lively, no wallpaper hacks.
 - **Video**: MP4, MOV, WMV, AVI, MKV, WebM via Media Foundation (Windows system codecs). **Photos**: JPG, PNG, BMP, GIF (first frame), WebP, TIFF via WIC (Windows Imaging Component).
 - **Wallpaper library**: importing copies files into `%LOCALAPPDATA%\WBS Live Wallpaper\library`; search, sort (name, size, date), filters (All / Favorites / Recent), list and grid views, a favourite star, recently shown files, removing a file from the library with confirmation.
 - **Playlists** (as in RustyWallpaper): up to 16 playlists of 64 items; **dwell in seconds** (10 s … 24 h, or manual — `0`); **shuffle** (the order is shuffled once per pass) and **loop** (after the last item comes the first; without loop auto-rotation stops at the last item). Manual **Prev / Next** from buttons, hotkeys and the tray.
@@ -87,7 +87,7 @@ A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **2.0.0**
 ### Installer
 
 - **NSIS 3 (Unicode, MUI2)**, Russian and English, WBS-styled banner and header.
-- **Per-user install** to `%LOCALAPPDATA%\Programs\WBS Live Wallpaper`; the installer needs no administrator rights. **The app itself also runs as a standard user** (`asInvoker` manifest): there is no UAC prompt on first launch or on autostart — the wallpaper host window embeds into `WorkerW` without elevation. Autostart is a user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry (`"<exe>" --minimized`).
+- **Per-user install** to `%LOCALAPPDATA%\Programs\WBS Live Wallpaper`; the installer needs no administrator rights. **The app itself also runs as a standard user** (`asInvoker` manifest): there is no UAC prompt on first launch or on autostart — the wallpaper host window attaches to the desktop layer without elevation. Autostart is a user-level `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` entry (`"<exe>" --minimized`).
 - Start menu and desktop shortcuts (desktop optional), “Installed apps” entry (`HKCU`), silent install `/S` and silent uninstall `Uninstall.exe /S`.
 - Before updating files the installer **gracefully closes a running instance** (`--exit`), so no reboot is required.
 - **Uninstaller** removes the program, shortcuts and the autostart entry (only if it points to the install folder). **Settings, downloaded updates and videos stay in your profile.**
@@ -96,17 +96,17 @@ A [WopBlockStudio](https://wopblockstudio.ru) (WBS) product · version **2.0.0**
 
 ## Installation
 
-Download `WBS-Live-Wallpaper-Setup-2.0.0-x64.exe` from [Releases](https://github.com/woparh/wbs-live-wallpaper/releases/latest) and run it — neither the installer nor the app needs administrator rights, and there is no UAC prompt.
+Download `WBS-Live-Wallpaper-Setup-2.0.1-x64.exe` from [Releases](https://github.com/woparh/wbs-live-wallpaper/releases/latest) and run it — neither the installer nor the app needs administrator rights, and there is no UAC prompt.
 
 Silent install:
 
 ```powershell
-WBS-Live-Wallpaper-Setup-2.0.0-x64.exe /S
+WBS-Live-Wallpaper-Setup-2.0.1-x64.exe /S
 ```
 
-An installed 1.0.0 updates itself: click “Check for updates” on the About page — the delta patch `WBS-Live-Wallpaper-Update-2.0.0-from-1.0.0.qbsdiff` (~1.37 MB) is downloaded and applied to the exe.
+An installed 2.0.0 updates itself: click “Check for updates” on the About page — the delta patch `WBS-Live-Wallpaper-Update-2.0.1-from-2.0.0.qbsdiff` (~102 KB) is downloaded and applied to the exe. From 1.0.0 the app offers the 2.0.1 installer.
 
-Portable build: `WBS-Live-Wallpaper-2.0.0-x64-portable.zip` — unzip and run `wbs-live-wallpaper.exe`. Patch updates target the installed copy in `%LOCALAPPDATA%\Programs\WBS Live Wallpaper`; update a portable copy with a new archive.
+Portable build: `WBS-Live-Wallpaper-2.0.1-x64-portable.zip` — unzip and run `wbs-live-wallpaper.exe`. Patch updates target the installed copy in `%LOCALAPPDATA%\Programs\WBS Live Wallpaper`; update a portable copy with a new archive.
 
 ### Requirements
 
@@ -144,10 +144,10 @@ Media Foundation SourceReader (DXGI device manager)
 D3D11: CopySubresourceRegion into the frame texture → fullscreen triangle (4 fit modes, effects)
    │
    ▼
-swap chain of the host window in WorkerW (behind desktop icons)
+swap chain of the host window on the desktop (behind icons)
 ```
 
-- **`src/render/`** — render thread: `mf.rs` (Media Foundation, GPU/CPU paths), `image.rs` (photos via WIC), `math.rs` (cover/contain/stretch/center fit), `d3d.rs` (D3D11, shader with effects, textures, preview), `host.rs` (host window, WorkerW embedding, message pump, auto-pause), `mod.rs` (loop, dwell rotation, speed and FPS, photos, seamless loop, commands, device-lost recovery).
+- **`src/render/`** — render thread: `mf.rs` (Media Foundation, GPU/CPU paths), `image.rs` (photos via WIC), `math.rs` (cover/contain/stretch/center fit), `d3d.rs` (D3D11, shader with effects, textures, preview), `host.rs` (host window: `WorkerW` or a layer under the shell's icon overlay, message pump, auto-pause), `mod.rs` (loop, dwell rotation, speed and FPS, photos, seamless loop, commands, device-lost recovery).
 - **`src/playlist.rs`**, **`src/library.rs`** — playlist model, JSON and migration; `PlaylistCursor` with shuffle once per pass; library, import, favourites, recent, library cursor.
 - **`ui/`** — Tauri 2 (WebView2) interface: `index.html`, `app.css` / `pages.css` / `light.css` (light theme and contrast fixes), `vendor/theme.css`, `vendor/wbsglass.css`, `vendor/hub.css` (from WBS Kit 1.5.11), `assets/ANS-Regular.otf`, `app.js` (state, commands, `.dd` dropdowns, toasts, drag and drop), `settings.js`, `playlist.js`, `about.js`, `icons.js` (inline SVG, including the assembly logo). Embedded into the exe at build time (`frontendDist: "ui"`).
 - **`src/main.rs`** — Tauri app startup, window, tray, `wbs-ui-inbox` command queue (show window, apply video, pick file, exit), saving the window size; **`src/commands.rs`** — `invoke` commands for the UI (state snapshot, preview, wallpapers, library, playlists, settings, updates, window); **`capabilities/default.json`** — WebView2 permissions.

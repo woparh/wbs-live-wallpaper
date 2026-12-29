@@ -322,7 +322,7 @@
       else if (snap.rotation_seconds === 0) plText += ' · вручную';
     }
     rows.push(['Плейлист', plText]);
-    rows.push(['Движок', snap.attached ? 'WorkerW · привязан' : (snap.info ? 'подключение…' : '—')]);
+    rows.push(['Движок', snap.attached ? 'Рабочий стол · привязан' : (snap.info ? 'подключение…' : '—')]);
     $('#now-kv').innerHTML = rows.map(function (r) {
       return '<div class="kv"><span>' + esc(r[0]) + '</span><b>' + esc(r[1]) + '</b></div>';
     }).join('');

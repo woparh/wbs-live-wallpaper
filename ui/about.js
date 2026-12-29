@@ -27,7 +27,7 @@
             '<span class="chip cyan">WopBlockStudio (WBS)</span>' +
             '<span class="chip green" id="about-upd-chip">Обновления</span>' +
           '</div>' +
-          '<p>Живые видео и фото обои за иконками рабочего стола Windows. Рендер на D3D11 и Media Foundation, привязка к WorkerW, библиотека, плейлисты с автосменой, автопаузы и дельта-обновления.</p>' +
+          '<p>Живые видео и фото обои за иконками рабочего стола Windows. Рендер на D3D11 и Media Foundation, слой обоев под иконками в классическом Windows и в оболочке RustyFiles, библиотека, плейлисты с автосменой, автопаузы и дельта-обновления.</p>' +
           '<div class="about-actions">' +
             '<button type="button" class="btn primary" id="btn-check-update">' + icon('refresh', 16) + '<span>Проверить обновления</span></button>' +
             '<button type="button" class="btn" data-url="https://github.com/woparh/wbs-live-wallpaper">' + icon('external', 15) + 'GitHub</button>' +
@@ -150,7 +150,7 @@
         ['Версия', 'v' + snap.version],
         ['Канал', 'Стабильная'],
         ['Движок', 'D3D11 + Media Foundation'],
-        ['Рабочий стол', 'WorkerW · RustyFiles и классический'],
+        ['Рабочий стол', 'классический Windows и RustyFiles'],
         ['Интерфейс', 'Tauri 2 · WebView2'],
         ['Обновления', 'дельта-патчи qbsdiff'],
         ['Лицензия', 'WopBlockStudio (WBS)'],

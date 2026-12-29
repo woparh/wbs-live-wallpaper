@@ -1,4 +1,5 @@
-//! Ядро живых обоев: Media Foundation, Direct3D 11, WIC-фото и окно-хост в WorkerW.
+//! Ядро живых обоев: Media Foundation, Direct3D 11, WIC-фото и окно-хост на рабочем столе
+//! (дочернее окно `WorkerW` или плавающий слой под окном иконок оболочки).
 //!
 //! Поток рендера полностью владеет окном-хостом, swap chain и декодером.
 //! UI и оболочка общаются с ним командами `RenderCommand`.
@@ -604,17 +605,20 @@ fn render_thread(shared: &RenderShared, rx: &Receiver<RenderCommand>) -> Result<
 
     let mut host = WallpaperHost::create().map_err(|e| format!("Окно обоев: {e}"))?;
     crate::log::info(&format!(
-        "host создан: {}x{}, WorkerW={:?}",
+        "host создан: {}x{}, WorkerW={:?}, overlay={:?}, attached={}",
         host.width,
         host.height,
-        host.workerw_handle()
+        host.workerw_handle(),
+        host.overlay_handle(),
+        host.is_attached()
     ));
 
     let mut renderer: Option<D3DRenderer> = None;
     // DXGI device manager для аппаратного декодирования Media Foundation.
     let mut gpu: Option<GpuContext> = None;
     let mut active = Active::new();
-    let mut attached = false;
+    let mut attached = host.is_attached();
+    shared.log_state(|s| s.attached = attached);
     let mut overlay_pause = false;
     let mut overlay_reason: &'static str = "";
     let mut last_worker_check = Instant::now() - Duration::from_secs(10);
@@ -809,8 +813,9 @@ fn render_thread(shared: &RenderShared, rx: &Receiver<RenderCommand>) -> Result<
         }
 
         // ── Принудительное применение: перепривязать окно к актуальному
-        // WorkerW (в том числе к оболочке RustyFiles), снять ручную паузу и
-        // показать обои прямо сейчас, не дожидаясь двухсекундной проверки ──
+        // рабочему столу (WorkerW explorer.exe или плавающий режим под окном
+        // иконок оболочки вроде RustyFiles), снять ручную паузу и показать
+        // обои прямо сейчас, не дожидаясь двухсекундной проверки ──
         if force_apply {
             let now_attached = host.force_attach();
             attached = now_attached;
@@ -835,13 +840,14 @@ fn render_thread(shared: &RenderShared, rx: &Receiver<RenderCommand>) -> Result<
             last_worker_check = Instant::now();
             active.next_due = Instant::now();
             crate::log::info(&format!(
-                "принудительное применение обоев: WorkerW={:?}, attached={attached}, manual_pause=false",
-                host.workerw_handle()
+                "принудительное применение обоев: WorkerW={:?}, overlay={:?}, attached={attached}, manual_pause=false",
+                host.workerw_handle(),
+                host.overlay_handle()
             ));
             if !attached {
                 shared.log_state(|s| {
                     s.error = Some(
-                        "Не найден WorkerW оболочки — фон нельзя встроить; попробуйте перезапустить оболочку или применить ещё раз".into(),
+                        "Не найден слой рабочего стола оболочки — фон нельзя показать; попробуйте перезапустить оболочку или применить ещё раз".into(),
                     );
                 });
             }
@@ -891,14 +897,18 @@ fn render_thread(shared: &RenderShared, rx: &Receiver<RenderCommand>) -> Result<
             }
         }
 
-        // ── WorkerW и размер монитора — не чаще раза в 2 секунды ──
+        // ── Привязка к рабочему столу и размер монитора — не чаще раза в 2 секунды ──
         if last_worker_check.elapsed() >= Duration::from_secs(2) {
             last_worker_check = Instant::now();
             let now_attached = host.ensure_attached();
             if now_attached != attached {
                 attached = now_attached;
                 repaint = true;
-                crate::log::info(&format!("WorkerW: attached={attached}"));
+                crate::log::info(&format!(
+                    "рабочий стол: attached={attached}, WorkerW={:?}, overlay={:?}",
+                    host.workerw_handle(),
+                    host.overlay_handle()
+                ));
                 shared.log_state(|s| s.attached = attached);
             }
             if let Some((w, h)) = host.sync_monitor_size() {
@@ -937,18 +947,19 @@ fn render_thread(shared: &RenderShared, rx: &Receiver<RenderCommand>) -> Result<
                     )
                 })
                 .unwrap_or((true, false, false, false));
-            let reason: Option<&'static str> =
-                if fs_on && host::foreground_fullscreen(host.hwnd).is_some() {
-                    Some("полный экран")
-                } else if lock_on && host::session_locked() {
-                    Some("сеанс заблокирован")
-                } else if remote_on && host::remote_session() {
-                    Some("удалённый сеанс")
-                } else if batt_on && host::on_battery() {
-                    Some("работа от батареи")
-                } else {
-                    None
-                };
+            let reason: Option<&'static str> = if fs_on
+                && host::foreground_fullscreen(host.hwnd, host.overlay_handle()).is_some()
+            {
+                Some("полный экран")
+            } else if lock_on && host::session_locked() {
+                Some("сеанс заблокирован")
+            } else if remote_on && host::remote_session() {
+                Some("удалённый сеанс")
+            } else if batt_on && host::on_battery() {
+                Some("работа от батареи")
+            } else {
+                None
+            };
             let want = reason.is_some();
             let why = reason.unwrap_or("");
             if want != overlay_pause || why != overlay_reason {
